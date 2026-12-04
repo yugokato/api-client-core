@@ -6,19 +6,21 @@ from functools import partial, wraps
 from typing import TYPE_CHECKING, Any, Concatenate, ParamSpec, Self, TypeAlias, TypeVar, cast, overload
 
 from ..constants import VALID_METHODS
-from ..types import RestResponse
+from ..types import ResponseModelT, RestResponse
 from .endpoint_handler import DeferredOperation, EndpointHandler, PendingHandler, PendingOperations
+
+APIClassT = TypeVar("APIClassT", bound="BaseAPI[Any]")
+P = ParamSpec("P")
 
 if TYPE_CHECKING:
     from ..base import BaseAPI
 
-
-T = TypeVar("T", bound="BaseAPI[Any]")
-P = ParamSpec("P")
-R = TypeVar("R", bound=RestResponse)
-_OrigFunc: TypeAlias = Callable[Concatenate[T, P], R | Coroutine[Any, Any, R]]
-_HandlerOrPending: TypeAlias = EndpointHandler[P] | PendingOperations[P]
-_OrigFuncOrPending: TypeAlias = _OrigFunc[T, P, R] | PendingOperations[P]
+    # Type-checker-only, so that importing this module never subscripts the REST client's response class
+    _OrigFunc: TypeAlias = Callable[
+        Concatenate[APIClassT, P], RestResponse[ResponseModelT] | Coroutine[Any, Any, RestResponse[ResponseModelT]]
+    ]
+    _HandlerOrPending: TypeAlias = EndpointHandler[P, ResponseModelT] | PendingOperations[P, ResponseModelT]
+    _OrigFuncOrPending: TypeAlias = _OrigFunc[APIClassT, P, ResponseModelT] | PendingOperations[P, ResponseModelT]
 
 __all__ = ["endpoint"]
 
@@ -70,14 +72,16 @@ class endpoint:
 
     def __new__(
         cls: type[Self], method: str, path: str, **kwargs: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """An alternative form of `@endpoint.<method>(<path>)`"""
         if not isinstance(method, str) or method.lower() not in VALID_METHODS:
             raise ValueError(f"Unsupported HTTP method: {method}. Must be one of {VALID_METHODS}")
         return cls._create(method.lower(), path, **kwargs)
 
     @staticmethod
-    def get(path: str, **default_raw_options: Any) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    def get(
+        path: str, **default_raw_options: Any
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a GET API function
 
         :param path: The endpoint path
@@ -88,7 +92,7 @@ class endpoint:
     @staticmethod
     def post(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a POST API function
 
         :param path: The endpoint path
@@ -102,7 +106,7 @@ class endpoint:
     @staticmethod
     def delete(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a DELETE API function
 
         :param path: The endpoint path
@@ -116,7 +120,7 @@ class endpoint:
     @staticmethod
     def put(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a PUT API function
 
         :param path: The endpoint path
@@ -130,7 +134,7 @@ class endpoint:
     @staticmethod
     def patch(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a PATCH API function
 
         :param path: The endpoint path
@@ -144,7 +148,7 @@ class endpoint:
     @staticmethod
     def options(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for an OPTIONS API function
 
         :param path: The endpoint path
@@ -158,7 +162,7 @@ class endpoint:
     @staticmethod
     def head(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a HEAD API function
 
         :param path: The endpoint path
@@ -172,7 +176,7 @@ class endpoint:
     @staticmethod
     def trace(
         path: str, use_query_string: bool = False, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns a decorator that generates an endpoint handler for a TRACE API function
 
         :param path: The endpoint path
@@ -185,17 +189,17 @@ class endpoint:
 
     @overload
     @staticmethod
-    def undocumented(obj: type[T]) -> type[T]: ...
+    def undocumented(obj: type[APIClassT]) -> type[APIClassT]: ...
     @overload
     @staticmethod
-    def undocumented(obj: EndpointHandler[P]) -> EndpointHandler[P]: ...
+    def undocumented(obj: EndpointHandler[P, ResponseModelT]) -> EndpointHandler[P, ResponseModelT]: ...
     @overload
     @staticmethod
-    def undocumented(obj: _OrigFuncOrPending[T, P, R]) -> PendingOperations[P]: ...
+    def undocumented(obj: _OrigFuncOrPending[APIClassT, P, ResponseModelT]) -> PendingOperations[P, ResponseModelT]: ...
     @staticmethod
     def undocumented(
-        obj: _HandlerOrPending[P] | _OrigFunc[T, P, R] | type[T],
-    ) -> _HandlerOrPending[P] | type[T]:
+        obj: _HandlerOrPending[P, ResponseModelT] | _OrigFunc[APIClassT, P, ResponseModelT] | type[APIClassT],
+    ) -> _HandlerOrPending[P, ResponseModelT] | type[APIClassT]:
         """Mark an endpoint as undocumented. If an API class is decorated, all endpoints on the class will be
         automatically marked as undocumented.
         The flag value is available with an Endpoint object's is_documented attribute
@@ -206,19 +210,19 @@ class endpoint:
 
         if inspect.isclass(obj) and issubclass(obj, BaseAPI):
             obj.is_documented = False
-            return cast(type[T], obj)
+            return cast(type[APIClassT], obj)
         return endpoint._apply_operations(obj, lambda h: setattr(h, "is_documented", False))
 
     @overload
     @staticmethod
-    def is_public(obj: EndpointHandler[P]) -> EndpointHandler[P]: ...
+    def is_public(obj: EndpointHandler[P, ResponseModelT]) -> EndpointHandler[P, ResponseModelT]: ...
     @overload
     @staticmethod
-    def is_public(obj: _OrigFuncOrPending[T, P, R]) -> PendingOperations[P]: ...
+    def is_public(obj: _OrigFuncOrPending[APIClassT, P, ResponseModelT]) -> PendingOperations[P, ResponseModelT]: ...
     @staticmethod
     def is_public(
-        obj: _HandlerOrPending[P] | _OrigFunc[T, P, R],
-    ) -> _HandlerOrPending[P]:
+        obj: _HandlerOrPending[P, ResponseModelT] | _OrigFunc[APIClassT, P, ResponseModelT],
+    ) -> _HandlerOrPending[P, ResponseModelT]:
         """Mark an endpoint as a public API that does not require authentication.
         The flag value is available with an Endpoint object's is_public attribute
 
@@ -228,17 +232,19 @@ class endpoint:
 
     @overload
     @staticmethod
-    def is_deprecated(obj: type[T]) -> type[T]: ...
+    def is_deprecated(obj: type[APIClassT]) -> type[APIClassT]: ...
     @overload
     @staticmethod
-    def is_deprecated(obj: EndpointHandler[P]) -> EndpointHandler[P]: ...
+    def is_deprecated(obj: EndpointHandler[P, ResponseModelT]) -> EndpointHandler[P, ResponseModelT]: ...
     @overload
-    @staticmethod
-    def is_deprecated(obj: _OrigFuncOrPending[T, P, R]) -> PendingOperations[P]: ...
     @staticmethod
     def is_deprecated(
-        obj: _HandlerOrPending[P] | _OrigFunc[T, P, R] | type[T],
-    ) -> _HandlerOrPending[P] | type[T]:
+        obj: _OrigFuncOrPending[APIClassT, P, ResponseModelT],
+    ) -> PendingOperations[P, ResponseModelT]: ...
+    @staticmethod
+    def is_deprecated(
+        obj: _HandlerOrPending[P, ResponseModelT] | _OrigFunc[APIClassT, P, ResponseModelT] | type[APIClassT],
+    ) -> _HandlerOrPending[P, ResponseModelT] | type[APIClassT]:
         """Mark an endpoint as a deprecated API. If an API class is decorated, all endpoints on the class will be
         automatically marked as deprecated.
 
@@ -248,19 +254,19 @@ class endpoint:
 
         if inspect.isclass(obj) and issubclass(obj, BaseAPI):
             obj.is_deprecated = True
-            return cast(type[T], obj)
+            return cast(type[APIClassT], obj)
         return endpoint._apply_operations(obj, lambda h: setattr(h, "is_deprecated", True))
 
     @staticmethod
     def content_type(
         content_type: str,
-    ) -> Callable[[_HandlerOrPending[P]], _HandlerOrPending[P]]:
+    ) -> Callable[[_HandlerOrPending[P, ResponseModelT]], _HandlerOrPending[P, ResponseModelT]]:
         """Explicitly set Content-Type for this endpoint
 
         :param content_type: Content type to explicitly set
         """
 
-        def wrapper(obj: _HandlerOrPending[P]) -> _HandlerOrPending[P]:
+        def wrapper(obj: _HandlerOrPending[P, ResponseModelT]) -> _HandlerOrPending[P, ResponseModelT]:
             return endpoint._apply_operations(obj, lambda h: setattr(h, "content_type", content_type))
 
         return wrapper
@@ -312,16 +318,16 @@ class endpoint:
     @staticmethod
     def _create(
         method: str, path: str, use_query_string: bool | None = None, **default_raw_options: Any
-    ) -> Callable[[_OrigFunc[T, P, R]], EndpointHandler[P]]:
+    ) -> Callable[[_OrigFunc[APIClassT, P, ResponseModelT]], EndpointHandler[P, ResponseModelT]]:
         """Returns an endpoint factory that creates an endpoint handler object, which will return an
         EndpointFunc object when accessing the associated API class function
         """
         if use_query_string is None:
             use_query_string = method == "get"
 
-        def endpoint_factory(f: _OrigFuncOrPending[T, P, R]) -> EndpointHandler[P]:
+        def endpoint_factory(f: _OrigFuncOrPending[APIClassT, P, ResponseModelT]) -> EndpointHandler[P, ResponseModelT]:
             if isinstance(f, PendingOperations):
-                handler: EndpointHandler[P] = EndpointHandler(
+                handler: EndpointHandler[P, ResponseModelT] = EndpointHandler(
                     f.func, method, path, use_query_string=use_query_string, **default_raw_options
                 )
                 for modifier in f.deferred_operations:
@@ -333,7 +339,8 @@ class endpoint:
 
     @staticmethod
     def _apply_operations(
-        obj: _HandlerOrPending[P] | Callable[P, RestResponse], operation: DeferredOperation[P]
+        obj: _HandlerOrPending[P, ResponseModelT] | Callable[P, RestResponse[ResponseModelT]],
+        operation: DeferredOperation[P],
     ) -> Any:
         """Apply an endpoint operation immediately (EndpointHandler) or defer it (function / PendingOperations)
 
@@ -347,7 +354,7 @@ class endpoint:
             obj.deferred_operations.append(operation)
             return obj
         elif inspect.isfunction(obj):
-            pending_handler: PendingHandler[P] = PendingHandler(obj)
+            pending_handler: PendingHandler[P, ResponseModelT] = PendingHandler(obj)
             pending_handler.deferred_operations.append(operation)
             return pending_handler
         else:
@@ -357,7 +364,7 @@ class endpoint:
             )
 
 
-class PendingDecoratorCall(PendingOperations[P]):
+class PendingDecoratorCall(PendingOperations[P, ResponseModelT]):
     """Result of calling an `@endpoint.decorator`-registered decorator with a single bare callable and no keyword
     arguments.
 

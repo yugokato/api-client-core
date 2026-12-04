@@ -6,7 +6,7 @@ from threading import RLock
 from typing import TYPE_CHECKING, Any, Generic, ParamSpec, TypeAlias, cast
 from weakref import WeakKeyDictionary
 
-from ..types import RestResponse
+from ..types import ResponseModelT, RestResponse
 from .endpoint_func import AsyncEndpointFunc, EndpointFunc, SyncEndpointFunc
 from .utils import endpoint_call as endpoint_call_util
 
@@ -18,20 +18,20 @@ __all__ = ["EndpointHandler"]
 
 P = ParamSpec("P")
 EndpointDecorator: TypeAlias = Callable[[Callable[..., Any]], Callable[..., Any]]
-DeferredOperation = Callable[["EndpointHandler[P]"], None]
+DeferredOperation = Callable[["EndpointHandler[P, Any]"], None]
 
 
-class PendingOperations(Generic[P]):
+class PendingOperations(Generic[P, ResponseModelT]):
     """Base for objects that carry a func together with a queue of endpoint operations deferred until the object
     is resolved onto a real EndpointHandler.
     """
 
-    def __init__(self, f: Callable[P, RestResponse]) -> None:
+    def __init__(self, f: Callable[P, RestResponse[ResponseModelT]]) -> None:
         self.func = f
         self.deferred_operations: list[DeferredOperation[P]] = []
 
 
-class PendingHandler(PendingOperations[P]):
+class PendingHandler(PendingOperations[P, ResponseModelT]):
     """Carries endpoint operations applied before the @endpoint.<method>() factory decorator.
 
     Enables @endpoint.<method>() to work at any position in the decorator stack, not just immediately
@@ -40,7 +40,7 @@ class PendingHandler(PendingOperations[P]):
     """
 
 
-class EndpointHandler(Generic[P]):
+class EndpointHandler(Generic[P, ResponseModelT]):
     """A class to encapsulate each API class function (original function) inside a dynamically generated
     EndpointFunc class
 
@@ -72,12 +72,12 @@ class EndpointHandler(Generic[P]):
         self.is_documented = True
         self.is_deprecated = False
         self._lock = RLock()
-        self._cache: WeakKeyDictionary[type[BaseAPI[Any]], SyncEndpointFunc[P]] = WeakKeyDictionary()
+        self._cache: WeakKeyDictionary[type[BaseAPI[Any]], SyncEndpointFunc[P, Any]] = WeakKeyDictionary()
         self.__decorators: list[EndpointDecorator] = []
 
     def __get__(
         self, instance: BaseAPI[Any] | None, owner: type[BaseAPI[Any]]
-    ) -> SyncEndpointFunc[P] | AsyncEndpointFunc[P]:
+    ) -> SyncEndpointFunc[P, RestResponse[ResponseModelT]] | AsyncEndpointFunc[P, RestResponse[ResponseModelT]]:
         """Return an EndpointFunc object"""
         from ..base.api_class import BaseAPI as BaseAPIClass
 
@@ -85,13 +85,15 @@ class EndpointHandler(Generic[P]):
             raise NotImplementedError(f"Unsupported API class: {owner}")
 
         with self._lock:
-            endpoint_func: SyncEndpointFunc[P] | AsyncEndpointFunc[P] | None
+            endpoint_func: SyncEndpointFunc[P, Any] | AsyncEndpointFunc[P, Any] | None
             if instance is None:
                 # Class-level access: used by BaseAPI.init() to populate endpoints.
                 # Cache in a handler-level WeakKeyDictionary keyed by the owner class (always sync).
                 endpoint_func = self._cache.get(owner)
                 if endpoint_func is None:
-                    endpoint_func = cast(SyncEndpointFunc[P], self._build_endpoint_func(None, owner, is_async=False))
+                    endpoint_func = cast(
+                        "SyncEndpointFunc[P, Any]", self._build_endpoint_func(None, owner, is_async=False)
+                    )
                     self._cache[owner] = endpoint_func
             else:
                 # Per-instance caching via __dict__ self-replacement: the built EndpointFunc is stored
@@ -115,7 +117,7 @@ class EndpointHandler(Generic[P]):
 
     def _build_endpoint_func(
         self, instance: BaseAPI[Any] | None, owner: type[BaseAPI[Any]], is_async: bool
-    ) -> SyncEndpointFunc[P] | AsyncEndpointFunc[P]:
+    ) -> SyncEndpointFunc[P, Any] | AsyncEndpointFunc[P, Any]:
         """Create, wrap, and return a new EndpointFunc for the given instance/owner."""
         endpoint_func_class = EndpointFunc._create(owner, self.original_func, is_async)
         endpoint_func = endpoint_func_class(self, instance, owner)

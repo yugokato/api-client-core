@@ -1,10 +1,21 @@
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
-from dataclasses import MISSING, Field, asdict, astuple, dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, TypedDict
+from dataclasses import MISSING, Field, asdict, astuple, dataclass, fields
+from typing import TYPE_CHECKING, Any, ClassVar, Generic, NamedTuple, Self, TypedDict
 
 from common_libs.clients.rest_client import RestResponse
+
+if sys.version_info >= (3, 13):
+    from typing import TypeVar
+else:
+    from typing_extensions import TypeVar
+
+# The data type an endpoint declares with `RestResponse[...]`
+ResponseModelT = TypeVar("ResponseModelT", default=Any)
+# The response type an endpoint call returns
+ResponseT = TypeVar("ResponseT", bound="RestResponse[Any]", default="RestResponse[Any]")
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Generator
@@ -14,14 +25,15 @@ if TYPE_CHECKING:
     from common_libs.clients.rest_client import RestResponse as _RestResponse
 
     from .endpoints import EndpointFunc
+    from .endpoints.utils.response_data import DeclaredDataType
 
-    class RestResponse(_RestResponse):  # type: ignore[no-redef]
+    class RestResponse(_RestResponse[ResponseModelT]):  # type: ignore[no-redef]
         """TYPE_CHECKING-only type that is both RestResponse and awaitable.
 
         Enables IDE support for both sync and async (await) usage patterns.
         """
 
-        def __await__(self) -> Generator[Any, None, RestResponse]: ...
+        def __await__(self) -> Generator[Any, None, Self]: ...
 
     class _ResponseStream:
         """TYPE_CHECKING-only context manager supporting both sync `with` and async `async with`.
@@ -34,32 +46,32 @@ if TYPE_CHECKING:
         async def __aenter__(self) -> RestResponse: ...
         async def __aexit__(self, *exc: object) -> bool | None: ...
 
-    class _ResponseList(list[RestResponse]):
+    class _ResponseList(list[ResponseT]):
         """TYPE_CHECKING-only list type usable both as a list (sync) and awaitable (async).
 
         Enables IDE support for both sync and async (await) usage patterns.
         """
 
-        def __await__(self) -> Generator[Any, None, list[RestResponse]]: ...
+        def __await__(self) -> Generator[Any, None, list[ResponseT]]: ...
 
-    class _ResponseOrExceptionList(list[RestResponse | Exception]):
+    class _ResponseOrExceptionList(list[ResponseT | Exception]):
         """TYPE_CHECKING-only list type usable both as a list (sync) and awaitable (async).
 
         Enables IDE support for both sync and async (await) usage patterns.
         """
 
-        def __await__(self) -> Generator[Any, None, list[RestResponse | Exception]]: ...
+        def __await__(self) -> Generator[Any, None, list[ResponseT | Exception]]: ...
 
-    class _ResponsePages:
+    class _ResponsePages(Generic[ResponseT]):
         """TYPE_CHECKING-only iterator usable as both a sync and an async iterator over response pages.
 
         Enables IDE support for both sync (`for`) and async (`async for`) usage patterns.
         """
 
-        def __iter__(self) -> Iterator[RestResponse]: ...
-        def __next__(self) -> RestResponse: ...
-        def __aiter__(self) -> AsyncIterator[RestResponse]: ...
-        async def __anext__(self) -> RestResponse: ...
+        def __iter__(self) -> Iterator[ResponseT]: ...
+        def __next__(self) -> ResponseT: ...
+        def __aiter__(self) -> AsyncIterator[ResponseT]: ...
+        async def __anext__(self) -> ResponseT: ...
 
 else:
     Protocol = object
@@ -75,6 +87,7 @@ __all__ = [
     "MultipartFormData",
     "ParamAnnotationType",
     "Query",
+    "ResponseModelError",
     "RestResponse",
     "Unset",
 ]
@@ -94,6 +107,44 @@ class _UnsetType:
 
 
 Unset: Any = _UnsetType()
+
+
+class ResponseModelError(Exception):
+    """Raised on reading `response` when the data can't be converted to the type its endpoint declares"""
+
+
+class TypedRestResponse(RestResponse):
+    """A response of an endpoint that declares a data type.
+
+    `response` converts the data into that type on first read. Printing it uses the raw data, so it never converts or
+    fails.
+    """
+
+    if TYPE_CHECKING:
+        _raw_data: Any
+        _declared_data_type: DeclaredDataType | None
+
+    # A response rebuilt by `dataclasses.replace()` declares no type
+    _declared_data_type = None
+
+    @property
+    def response(self) -> Any:
+        """The response data, in the declared type"""
+        if self._declared_data_type is None:
+            return self._raw_data
+        return self._declared_data_type.read(self)
+
+    @response.setter
+    def response(self, value: Any) -> None:
+        # Reached only while the response is initialized. A frozen response rejects any later assignment
+        self.__dict__["_raw_data"] = value
+
+    def __repr__(self) -> str:
+        values = ", ".join(
+            f"{field.name}={self._raw_data if field.name == 'response' else getattr(self, field.name)!r}"
+            for field in fields(RestResponse)
+        )
+        return f"{RestResponse.__qualname__}({values})"
 
 
 class Kwargs(TypedDict, total=False):

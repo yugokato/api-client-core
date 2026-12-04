@@ -62,6 +62,7 @@ name = "api-client-core"
 source = { editable = "." }
 dependencies = [
     { name = "common-libs", extra = ["http3", "rest-client"] },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 
 [package.optional-dependencies]
@@ -70,6 +71,9 @@ cli-completion = [
 ]
 mcp = [
     { name = "mcp" },
+]
+pydantic = [
+    { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
@@ -105,8 +109,10 @@ requires-dist = [
     { name = "argcomplete", marker = "extra == 'cli-completion'", specifier = ">=3" },
     { name = "common-libs", extras = ["http3", "rest-client"], git = "https://github.com/yugokato/common-libs" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.1,<3" },
+    { name = "pydantic", marker = "extra == 'pydantic'", specifier = ">=2.12,<3" },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'", specifier = ">=4.12" },
 ]
-provides-extras = ["cli-completion", "mcp"]
+provides-extras = ["cli-completion", "mcp", "pydantic"]
 
 [package.metadata.requires-dev]
 dev = [
@@ -364,7 +370,7 @@ wheels = [
 [[package]]
 name = "common-libs"
 version = "0.0.0"
-source = { git = "https://github.com/yugokato/common-libs#e9532640b2052049074023bdfe007a8f665553ac" }
+source = { git = "https://github.com/yugokato/common-libs#c89419a181f91d17abe5809801c75b982173bd88" }
 dependencies = [
     { name = "filelock" },
     { name = "python-dotenv" },
@@ -378,6 +384,7 @@ http3 = [
 ]
 rest-client = [
     { name = "httpx2", extra = ["http2"] },
+    { name = "typing-extensions", marker = "python_full_version < '3.13'" },
 ]
 
 [[package]]

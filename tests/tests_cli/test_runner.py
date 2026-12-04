@@ -20,7 +20,16 @@ from api_client_core.cli.builder import build_client_parser
 from api_client_core.cli.runner import _request_line, run
 from api_client_core.core.endpoints.endpoint import Endpoint
 
-from .conftest import CliTestClient, CollisionClient, PositionalOnlyClient, make_httpx_response, make_rest_response
+from .conftest import (
+    MISMATCHED_DATA,
+    CliTestClient,
+    CollisionClient,
+    PositionalOnlyClient,
+    TypedClient,
+    make_httpx_response,
+    make_rest_response,
+    mismatched_data_transport,
+)
 
 
 class TestRun:
@@ -1540,3 +1549,28 @@ class TestCallWrapperFlags:
         )
         assert exit_code == 1
         assert "Expected status code 404, but got 200" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("repeat_flags", "num_calls"),
+    [([], 1), (["--with-repeat", "2"], 2)],
+)
+class TestRunTypedEndpoint:
+    """Tests for `run()` with an endpoint that declares a response data type"""
+
+    @pytest.mark.parametrize("output", ["json", "full"])
+    def test_output_holds_the_raw_data(
+        self, capsys: CaptureFixture[str], repeat_flags: list[str], num_calls: int, output: str
+    ) -> None:
+        """Test that the output is the data as the server sent it, even when it doesn't match the declared type"""
+        exit_code = run(
+            TypedClient,
+            ["gizmos", "get-gizmo", *repeat_flags, "--output", output],
+            rest_client=RestClient("https://example.com/api", transport=mismatched_data_transport()),
+        )
+
+        payload = json.loads(capsys.readouterr().out)
+        items = payload if repeat_flags else [payload]
+        output_data = [item["body"] for item in items] if output == "full" else items
+        assert exit_code == 0
+        assert output_data == [MISMATCHED_DATA] * num_calls

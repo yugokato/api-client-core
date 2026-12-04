@@ -4,9 +4,9 @@ import inspect
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import MISSING, Field, dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Generic, NamedTuple, ParamSpec
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, ParamSpec, cast
 
-from ..types import EndpointModel, RestResponse, Unset
+from ..types import EndpointModel, ResponseT, RestResponse, Unset
 from .utils import endpoint_call as endpoint_call_util
 from .utils import param_type as param_type_util
 from .utils.docstring import get_first_doc_line, split_param_docs
@@ -22,7 +22,7 @@ __all__ = ["Endpoint", "EndpointIntrospection", "EndpointParam"]
 
 
 @dataclass(frozen=True, slots=True)
-class Endpoint(Generic[P]):
+class Endpoint(Generic[P, ResponseT]):
     """An Endpoint class to hold various endpoint data associated to an API class function
 
     This is accessible via an EndpointFunc object (see docstrings of the `endpoint` class below).
@@ -51,7 +51,7 @@ class Endpoint(Generic[P]):
     def __hash__(self) -> int:
         return hash((self.api_class, str(self)))
 
-    def __call__(self, api_client: APIClientT, *args: P.args, **kwargs: P.kwargs) -> RestResponse:
+    def __call__(self, api_client: APIClientT, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
         """Make an API call directly from this endpoint obj to the associated endpoint using the given API client
 
         NOTE: If the provided API client is in async mode, the returned value is a coroutine that needs be awaited by
@@ -73,7 +73,7 @@ class Endpoint(Generic[P]):
             >>> endpoint = client.auth.login.endpoint
             >>> r2 = endpoint(client, username="foo", password="bar")
         """
-        return self._call(api_client, *args, **kwargs)  # type: ignore[arg-type]
+        return cast(ResponseT, self._call(api_client, *args, **kwargs))  # type: ignore[arg-type]
 
     @property
     def introspection(self) -> EndpointIntrospection:
@@ -82,7 +82,7 @@ class Endpoint(Generic[P]):
         """
         return EndpointIntrospection(self)
 
-    def bind(self, api_client: APIClientT) -> EndpointFunc[P]:
+    def bind(self, api_client: APIClientT) -> EndpointFunc[P, ResponseT]:
         """Return the endpoint function bound to the given API client.
 
         :param api_client: API client to bind the endpoint to
@@ -123,7 +123,7 @@ class EndpointIntrospection:
     dispatch methods (`__call__`, `bind()`) aren't crowded by this purely descriptive surface.
     """
 
-    endpoint: Endpoint[Any]
+    endpoint: Endpoint[Any, Any]
 
     @property
     def original_func(self) -> Callable[..., Any]:
@@ -181,7 +181,7 @@ class EndpointParam(NamedTuple):
     name: str
     field: Field[Any]
     required: bool
-    endpoint: Endpoint[Any]
+    endpoint: Endpoint[Any, Any]
 
     @property
     def annotation(self) -> Any:

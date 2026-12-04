@@ -18,6 +18,7 @@ from httpx2 import HTTPStatusError, Response
 from api_client_core.core.base import APIClient
 from api_client_core.core.endpoints import Endpoint
 from api_client_core.core.endpoints.utils.endpoint_call import normalize_call_args
+from api_client_core.core.endpoints.utils.response_data import get_raw_data
 from api_client_core.core.types import RestResponse
 from api_client_core.logging import setup_logging
 
@@ -239,7 +240,7 @@ def _response_payload(item: RestResponse | BaseException) -> Any:
     """
     if isinstance(item, BaseException):
         return {"error": _failure_detail(item)}
-    return item.response
+    return get_raw_data(item)
 
 
 def _full_payload(item: RestResponse | BaseException) -> Any:
@@ -252,7 +253,7 @@ def _full_payload(item: RestResponse | BaseException) -> Any:
     """
     if isinstance(item, BaseException):
         return {"error": _failure_detail(item)}
-    return {"status_code": item.status_code, "headers": dict(item._response.headers), "body": item.response}
+    return {"status_code": item.status_code, "headers": dict(item._response.headers), "body": get_raw_data(item)}
 
 
 def _raw_payload(item: RestResponse | BaseException) -> str:

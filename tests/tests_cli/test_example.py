@@ -6,6 +6,10 @@ intentionally excluded from the strict `mypy src` gate (see the CLI generator pl
 
 from __future__ import annotations
 
+import subprocess
+import sys
+from pathlib import Path
+
 from common_libs.ansi_colors import remove_color_code
 from httpx2 import Client
 from pytest_mock import MockerFixture
@@ -14,7 +18,10 @@ from api_client_core.cli.builder import build_client_parser
 from api_client_core.cli.runner import run
 from examples.dummyjson.client import DummyJSONClient
 
-from .conftest import get_subparsers_action, make_httpx_response
+from .conftest import get_subparsers_action, json_data_transport, make_httpx_response
+
+# The example is not an installed package, so a new interpreter only finds it from the project root
+PROJECT_ROOT = Path(__file__).parents[2]
 
 
 class TestDummyJSONExampleParser:
@@ -84,3 +91,40 @@ class TestDummyJSONExampleRun:
         run(DummyJSONClient, ["products", "list-products", "--sort-by", "price"])
 
         assert mock_request.call_args.kwargs.get("params") == {"sortBy": "price"}
+
+
+class TestDummyJSONExampleTypedResponse:
+    """Tests for the typed response models of the example, which must not require the optional Pydantic extra"""
+
+    def test_imports_without_pydantic(self) -> None:
+        """Test that the example client can be imported when Pydantic is not installed"""
+        script = "import sys; sys.modules['pydantic'] = None; import examples.dummyjson.client"
+
+        result = subprocess.run(
+            [sys.executable, "-c", script], cwd=PROJECT_ROOT, capture_output=True, text=True, check=False
+        )
+
+        assert result.returncode == 0, f"Importing the example needs Pydantic:\n{result.stderr}"
+
+    def test_get_user_reads_the_camel_case_keys(self) -> None:
+        """Test that the typed data of `get_user` holds `firstName` and `lastName` in the snake case fields"""
+        data = {
+            "id": 1,
+            "username": "emilys",
+            "firstName": "Emily",
+            "lastName": "Johnson",
+            "email": "emily@example.com",
+            "age": 28,
+            "role": "admin",
+            "address": {
+                "city": "Phoenix",
+                "state": "Mississippi",
+                "country": "United States",
+                "coordinates": {"lat": -77.16, "lng": -92.08},
+            },
+        }
+        client = DummyJSONClient(transport=json_data_transport(data))
+
+        user = client.users.get_user(user_id=1).response
+
+        assert (user.first_name, user.last_name) == ("Emily", "Johnson")

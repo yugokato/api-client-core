@@ -12,11 +12,12 @@ from common_libs.logging import get_logger
 from common_libs.naming import to_class_name
 from httpx2 import HTTPError
 
-from ...types import EndpointModel, RestResponse, _QualNameReprMeta
+from ...types import EndpointModel, ResponseT, RestResponse, _QualNameReprMeta
 from ..executors import AsyncExecutor, SyncExecutor
 from ..stats import collect_stats
 from ..utils import endpoint_call as endpoint_call_util
 from ..utils import endpoint_model as endpoint_model_util
+from ..utils import response_data as response_data_util
 from ._typing import _as_response, _as_response_stream
 from .call_wrappers import AsyncCallWrapperMixin, CallWrapperMixin, SyncCallWrapperMixin
 from .decorators import requires_instance, requires_sync_def
@@ -36,12 +37,14 @@ _R = TypeVar("_R")
 logger = get_logger(__name__)
 
 
-class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
+class EndpointFunc(CallWrapperMixin[P, ResponseT], metaclass=_QualNameReprMeta):
     """Base class for Sync/Async Endpoint function classes"""
 
     executor: SyncExecutor[P] | AsyncExecutor[P] | None = None
 
-    def __init__(self, endpoint_handler: EndpointHandler[P], instance: BaseAPI[Any] | None, owner: type[BaseAPI[Any]]):
+    def __init__(
+        self, endpoint_handler: EndpointHandler[P, Any], instance: BaseAPI[Any] | None, owner: type[BaseAPI[Any]]
+    ):
         """Initialize endpoint function"""
         super().__init__()
         self.method = endpoint_handler.method
@@ -66,7 +69,7 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
         self._is_async_post_request_hook = inspect.iscoroutinefunction(inspect.unwrap(owner.post_request_hook))
 
         self.endpoint = cast(
-            "Endpoint[P]",
+            "Endpoint[P, ResponseT]",
             owner._endpoint_class(
                 api_class=owner,
                 method=self.method,
@@ -102,6 +105,7 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
                     my_class.__call__ = decorator()(my_class.__call__)  # type: ignore[method-assign]
                 else:
                     my_class.__call__ = decorator(my_class.__call__)  # type: ignore[method-assign]
+            self._declared_data_type = response_data_util.get_declared_data_type(self._original_func, owner)
             self._setup_base_call(my_class)
 
     def __repr__(self) -> str:
@@ -111,11 +115,12 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
             f"  mapped to: {self._original_func!r}"
         )
 
+    @_as_response
     @requires_instance
     @collect_stats
-    async def __call__(self, *args: P.args, **kwargs: P.kwargs) -> RestResponse:
+    async def __call__(self, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
         """Make an API call to the endpoint. This logic is commonly used for sync/acync API calls"""
-        return await self._call(*args, **kwargs)  # type: ignore[arg-type]
+        return cast(ResponseT, await self._call(*args, **kwargs))  # type: ignore[arg-type]
 
     async def _call(
         self,
@@ -168,6 +173,8 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
             if r is not None:
                 if not isinstance(r, RestResponse):
                     raise RuntimeError(f"Custom endpoint must return a RestResponse object, got {type(r).__name__}")
+                # A response another endpoint returned loses that endpoint's data type, so hooks see the raw data
+                r = response_data_util.to_plain_response(r)
             else:
                 params = self._generate_call_params(quiet, raw_options, body_or_query_params)
                 r = await self._call_api_func(path, params)
@@ -197,11 +204,14 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
     @cache
     def _create(
         api_class: type[BaseAPI[Any]], orig_func: Callable[..., Any], async_mode: bool
-    ) -> type[SyncEndpointFunc[Any]] | type[AsyncEndpointFunc[Any]]:
+    ) -> type[SyncEndpointFunc[Any, Any]] | type[AsyncEndpointFunc[Any, Any]]:
         """Dynamically create an EndpointFunc class for the given endpoint function"""
         base_class = api_class._async_endpoint_func_class if async_mode else api_class._sync_endpoint_func_class
         class_name = f"{api_class.__name__}{to_class_name(orig_func.__name__, suffix=EndpointFunc.__name__)}"
-        return cast(type[SyncEndpointFunc[Any]] | type[AsyncEndpointFunc[Any]], type(class_name, (base_class,), {}))
+        return cast(
+            type[SyncEndpointFunc[Any, Any]] | type[AsyncEndpointFunc[Any, Any]],
+            type(class_name, (base_class,), {}),
+        )
 
     def _create_model(self) -> type[EndpointModel]:
         """Create the endpoint model.
@@ -267,14 +277,14 @@ class EndpointFunc(CallWrapperMixin[P], metaclass=_QualNameReprMeta):
 
     async def _call_api_func(self, path: str, params: dict[str, Any]) -> RestResponse:
         if self.api_client.async_mode:
-            async_self = cast(AsyncEndpointFunc[Any], self)
+            async_self = cast(AsyncEndpointFunc[Any, Any], self)
             return await async_self.executor.execute(async_self, path, params)
         else:
-            sync_self = cast(SyncEndpointFunc[Any], self)
+            sync_self = cast(SyncEndpointFunc[Any, Any], self)
             return sync_self.executor.execute(sync_self, path, params)
 
 
-class SyncEndpointFunc(SyncCallWrapperMixin[P], EndpointFunc[P]):
+class SyncEndpointFunc(SyncCallWrapperMixin[P, ResponseT], EndpointFunc[P, ResponseT]):
     """Endpoint function class (Sync)
 
     All parameters passed to the original API class function call will be passed through to the __call__()
@@ -284,7 +294,7 @@ class SyncEndpointFunc(SyncCallWrapperMixin[P], EndpointFunc[P]):
 
     @requires_instance
     @requires_sync_def
-    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> RestResponse:
+    def __call__(self, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
         """Make a sync API call to the endpoint"""
         return self._run_coroutine_sync(super().__call__(*args, **kwargs))
 
@@ -365,7 +375,7 @@ class SyncEndpointFunc(SyncCallWrapperMixin[P], EndpointFunc[P]):
         )
 
 
-class AsyncEndpointFunc(AsyncCallWrapperMixin[P], EndpointFunc[P]):
+class AsyncEndpointFunc(AsyncCallWrapperMixin[P, ResponseT], EndpointFunc[P, ResponseT]):
     """Endpoint function class (Async)
 
     All parameters passed to the original API class function call will be passed through to the __call__()
@@ -375,7 +385,7 @@ class AsyncEndpointFunc(AsyncCallWrapperMixin[P], EndpointFunc[P]):
 
     @_as_response
     @requires_instance
-    async def __call__(self, *args: P.args, **kwargs: P.kwargs) -> RestResponse:
+    async def __call__(self, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
         """Make an async API call to the endpoint"""
         return await super().__call__(*args, **kwargs)
 

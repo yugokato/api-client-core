@@ -15,6 +15,7 @@ import json
 import logging
 import sys
 from collections.abc import Iterator
+from dataclasses import dataclass
 from enum import Enum
 from functools import cached_property
 from http import HTTPStatus
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Unpack
 from uuid import uuid4
 
+import httpx2
 import pytest
 from common_libs.clients.rest_client.types import Response
 from httpx2 import HTTPStatusError
@@ -183,6 +185,51 @@ class CliTestClient(APIClient):
     @property
     def gadgets(self) -> GadgetsAPI:
         return GadgetsAPI(self)
+
+
+# Data that doesn't match the type the typed endpoint declares
+MISMATCHED_DATA = {"name": 1}
+
+
+@dataclass
+class Gizmo:
+    name: str
+
+
+class TypedAPI(BaseAPI):
+    """A synthetic API class whose endpoint declares a response data type"""
+
+    app_name = "typed-response-test"
+
+    @endpoint.get("/gizmos")
+    def get_gizmo(self, **kwargs: Unpack[Kwargs]) -> RestResponse[Gizmo]:
+        """Get a gizmo"""
+        ...
+
+
+class TypedClient(APIClient):
+    """A synthetic client exposing `TypedAPI`"""
+
+    app_name = "typed-response-test"
+
+    @cached_property
+    def gizmos(self) -> TypedAPI:
+        return TypedAPI(self)
+
+
+def json_data_transport(data: Any) -> httpx2.MockTransport:
+    """Build a transport that always serves the given data as JSON"""
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        stream = httpx2.ByteStream(json.dumps(data).encode())
+        return httpx2.Response(200, stream=stream, headers={"content-type": "application/json"})
+
+    return httpx2.MockTransport(handler)
+
+
+def mismatched_data_transport() -> httpx2.MockTransport:
+    """Build a transport that always serves `MISMATCHED_DATA`"""
+    return json_data_transport(MISMATCHED_DATA)
 
 
 @pytest.fixture

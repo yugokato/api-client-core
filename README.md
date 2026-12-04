@@ -49,6 +49,7 @@ It uses the [httpx2](https://github.com/pydantic/httpx2)-based REST client from 
   - [Endpoint Object (`Endpoint`)](#endpoint-object-endpoint)
   - [API Statistics (`Stats`)](#api-statistics-stats)
   - [Automatic Discovery (`BaseAPI.init()`)](#automatic-discovery-baseapiinit)
+  - [Typed Responses](#typed-responses)
 - [Authentication](#authentication)
 - [Sync vs Async](#sync-vs-async)
 - [Logging](#logging)
@@ -129,6 +130,9 @@ The same endpoint definition works in both `sync` and `async` mode. See [Sync vs
 {'id': 42, 'name': 'Jane Doe', 'email': 'jane@example.com', 'posts': [{'id': 1, 'title': 'Hello World'}, {'id': 2, 'title': 'API Design Notes'}]}
 ```
 </details>
+
+> [!NOTE]
+> You can optionally specify a response model (dataclass, Pydantic model, etc.) in the return annotation to get typed response data, e.g. `-> RestResponse[User]`. In this case, `r.response` returns a `User` object instead of a dictionary. This requires the `pydantic` extra. See [Typed Responses](#typed-responses).
 
 
 ### CLI
@@ -829,6 +833,52 @@ GET /users
 > `BaseAPI.init()` must be called from an `__init__.py` file. Calling it from any other module raises a `RuntimeError`.
 
 
+## Typed Responses
+
+By default, [`r.response`](#restresponse) is the decoded response data as is (a `dict`, a `list`, etc.). Typed responses are opt-in per endpoint. To convert the data to a specific type `T`, set the endpoint's return annotation to `RestResponse[T]`. `T` can be anything Pydantic's `TypeAdapter` supports, such as a dataclass, a Pydantic model, a `TypedDict`, or `list[User]`. Endpoints annotated with a plain `RestResponse` are unaffected.
+
+Pydantic does the conversion, so install the package with the `pydantic` extra:
+
+```bash
+pip install "api-client-core[pydantic] @ git+https://github.com/yugokato/api-client-core.git"
+```
+
+```python
+from dataclasses import dataclass
+
+from api_client_core import BaseAPI, endpoint
+from api_client_core.types import RestResponse
+
+
+@dataclass
+class User:
+    id: int
+    name: str
+
+
+class UsersAPI(BaseAPI):
+    @endpoint.get("/users/{user_id}")
+    def get_user(self, user_id: int) -> RestResponse[User]: ...
+
+    @endpoint.get("/users")
+    def get_users(self) -> RestResponse[list[User]]: ...
+```
+
+```pycon
+>>> r = client.users.get_user(user_id=42)
+>>> r.response
+User(id=42, name='Jane Doe')
+```
+
+- **Lazy conversion**: The data is converted when `r.response` is first read, and the result is cached, so later reads return the same object. Since nothing is converted before that, data that doesn't match `T` doesn't fail the API call itself.
+- **Coercion and strict mode**: Pydantic's default lax mode coerces compatible values, such as `"42"` to `42` for an `int` field. To reject them, set `ConfigDict(strict=True)` as `model_config` for a Pydantic model, or `__pydantic_config__` for a dataclass or `TypedDict`. The data is validated as JSON, so strict mode still accepts an ISO 8601 string for a `datetime` field.
+- **Errors**: Reading `r.response` raises `ResponseModelError` if the data doesn't match `T`, if `T` is unsupported or can't be resolved at runtime (e.g. imported only under `TYPE_CHECKING`), or if Pydantic isn't installed. For a mismatch, the Pydantic `ValidationError` is available as `__cause__`.
+- **Non-2xx responses**: The data isn't converted. `r.response` holds the raw error data, so check `r.ok` first.
+- **Empty responses**: A response without content, such as a `204 No Content`, doesn't match a type like `User`. If an endpoint can return one, declare `RestResponse[User | None]`, and `r.response` is then `None`.
+- **Field names**: A field takes the response key of the same name. For a different key, set an alias. A dataclass field takes either `dataclasses.field(metadata={"alias": "firstName"})` or `Annotated[str, Field(alias="firstName")]` with Pydantic's `Field`. A `TypedDict` key takes the `Annotated` form, and a Pydantic model field takes `Field(alias="firstName")`. This library's `Alias` applies to request parameters only.
+- **Annotation form**: Write the return annotation as `RestResponse[T]`, or a plain assignment alias of it. Other forms, such as `Annotated[...]`, `Coroutine[...]`, or a `type` statement alias, leave `r.response` unconverted.
+
+
 # Authentication
 
 `auth` is a plain pass-through option to the underlying REST client (`httpx2`), the same as `timeout`, `headers`, etc. 
@@ -974,15 +1024,16 @@ See [`mcp/README.md`](src/api_client_core/mcp/README.md) for the full MCP guide.
 The object returned by every endpoint call. Key attributes:
 
 | Attribute       | Type               | Description                                                                                                  |
-|-----------------|--------------------|--------------------------------------------------------------------------------------------------------------|
-| `status_code`   | `int`              | HTTP status code.                                                                                            |
-| `response`      | `JSONType`         | Decoded response body (dict, list, str, or `None`).                                                          |
+|-----------------|--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| `status_code`   | `int`              | HTTP status code.                                                                                             |
+| `response`      | `Any`              | Decoded response data (dict, list, str, number, bool, or `None`), or an instance of the declared type for a [typed endpoint](#typed-responses). |
 | `ok`            | `bool`             | `True` if `200 <= status_code < 300`.                                                                        |
 | `request`       | `Request`          | The underlying `httpx2` request object, extended with `request_id`, `start_time`, `end_time`, and `retried`. |
 | `_response`     | `httpx2.Response`  | Raw `httpx2` response. Provides access for streaming and low-level response details.                         |
 | `is_stream`     | `bool`             | `True` if this is a streaming response.                                                                      |
 | `request_id`    | `str`              | UUID set per request in the `X-Request-ID` header.                                                           |
 | `response_time` | `float \| None`    | Seconds between request dispatch and response received (`None` for streaming responses).                     |
+
 
 ## `Kwargs` and `Unpack`
 
@@ -1079,15 +1130,16 @@ from api_client_core.types import Alias, Kwargs, Query, RestResponse, Unset
 
 **Endpoint-authoring types** — used when writing endpoint functions and their signatures:
 
-| Name                | Purpose                                                                      |
-|---------------------|-----------------------------------------------------------------------------|
-| `RestResponse`      | Return type of every endpoint call.                                          |
-| `Kwargs`            | `TypedDict` for `**kwargs: Unpack[Kwargs]` in endpoint signatures.           |
-| `Unset`             | Sentinel default that keeps a parameter out of the payload unless provided.  |
-| `Query`             | `Annotated` marker forcing a parameter into the query string on non-GET.     |
-| `Alias`             | `Annotated` marker overriding a parameter's wire name.                       |
-| `File`              | A single file for a `multipart/form-data` upload.                            |
-| `MultipartFormData` | A mapping of named `File`s for a multi-file upload.                          |
+| Name                 | Purpose                                                                              |
+|----------------------|--------------------------------------------------------------------------------------|
+| `RestResponse`       | Return type of every endpoint call.                                                  |
+| `Kwargs`             | `TypedDict` for `**kwargs: Unpack[Kwargs]` in endpoint signatures.                   |
+| `Unset`              | Sentinel default that keeps a parameter out of the payload unless provided.          |
+| `Query`              | `Annotated` marker forcing a parameter into the query string on non-GET.             |
+| `Alias`              | `Annotated` marker overriding a parameter's wire name.                               |
+| `File`               | A single file for a `multipart/form-data` upload.                                    |
+| `MultipartFormData`  | A mapping of named `File`s for a multi-file upload.                                  |
+| `ResponseModelError` | Raised on reading [typed response data](#typed-responses) that fails to convert.     |
 
 **Model and extension-point types** — for building or introspecting parameter models:
 

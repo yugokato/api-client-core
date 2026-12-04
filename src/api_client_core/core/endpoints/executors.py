@@ -19,19 +19,25 @@ P = ParamSpec("P")
 class Executor(Generic[P], ABC):
     @abstractmethod
     def execute(
-        self, endpoint_func: SyncEndpointFunc[P] | AsyncEndpointFunc[P], completed_path: str, params: dict[str, Any]
+        self,
+        endpoint_func: SyncEndpointFunc[P, Any] | AsyncEndpointFunc[P, Any],
+        completed_path: str,
+        params: dict[str, Any],
     ) -> RestResponse:
         raise NotImplementedError
 
     @abstractmethod
     def execute_stream(
-        self, endpoint_func: SyncEndpointFunc[P] | AsyncEndpointFunc[P], completed_path: str, params: dict[str, Any]
+        self,
+        endpoint_func: SyncEndpointFunc[P, Any] | AsyncEndpointFunc[P, Any],
+        completed_path: str,
+        params: dict[str, Any],
     ) -> Generator[RestResponse] | AsyncGenerator[RestResponse]:
         raise NotImplementedError
 
     @staticmethod
     def get_rest_func(
-        endpoint_func: SyncEndpointFunc[P] | AsyncEndpointFunc[P], /, *, stream: bool = False
+        endpoint_func: SyncEndpointFunc[P, Any] | AsyncEndpointFunc[P, Any], /, *, stream: bool = False
     ) -> (
         Callable[..., RestResponse]
         | Callable[..., Generator[RestResponse]]
@@ -44,13 +50,15 @@ class Executor(Generic[P], ABC):
 
 
 class SyncExecutor(Executor[P]):
-    def execute(self, endpoint_func: SyncEndpointFunc[P], completed_path: str, params: dict[str, Any]) -> RestResponse:
+    def execute(
+        self, endpoint_func: SyncEndpointFunc[P, Any], completed_path: str, params: dict[str, Any]
+    ) -> RestResponse:
         rest_func = Executor.get_rest_func(endpoint_func, stream=False)
         return rest_func(completed_path, **params)
 
     @contextmanager
     def execute_stream(
-        self, endpoint_func: SyncEndpointFunc[P], completed_path: str, params: dict[str, Any]
+        self, endpoint_func: SyncEndpointFunc[P, Any], completed_path: str, params: dict[str, Any]
     ) -> Generator[RestResponse]:
         rest_func = Executor.get_rest_func(endpoint_func, stream=True)
         with rest_func(completed_path, **params) as resp:
@@ -59,14 +67,14 @@ class SyncExecutor(Executor[P]):
 
 class AsyncExecutor(Executor[P]):
     async def execute(
-        self, endpoint_func: AsyncEndpointFunc[P], completed_path: str, params: dict[str, Any]
+        self, endpoint_func: AsyncEndpointFunc[P, Any], completed_path: str, params: dict[str, Any]
     ) -> RestResponse:
         rest_func = Executor.get_rest_func(endpoint_func, stream=False)
         return await rest_func(completed_path, **params)
 
     @asynccontextmanager
     async def execute_stream(
-        self, endpoint_func: AsyncEndpointFunc[P], completed_path: str, params: dict[str, Any]
+        self, endpoint_func: AsyncEndpointFunc[P, Any], completed_path: str, params: dict[str, Any]
     ) -> AsyncGenerator[RestResponse]:
         rest_func = Executor.get_rest_func(endpoint_func, stream=True)
         async with rest_func(completed_path, **params) as resp:

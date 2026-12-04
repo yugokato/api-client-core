@@ -13,7 +13,7 @@ from copy import deepcopy
 from dataclasses import asdict, dataclass, field, fields
 from functools import wraps
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Concatenate, Literal, ParamSpec, Self, get_args
+from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar, cast, get_args
 
 from common_libs.ansi_colors import ColorCodes, color
 from common_libs.lock import Lock
@@ -29,7 +29,7 @@ __all__ = ["Stats"]
 
 logger = get_logger(__name__)
 
-P = ParamSpec("P")
+_Func = TypeVar("_Func", bound=Callable[..., Any])
 
 SortBy = Literal["calls", "slowest", "errors", "endpoint"]
 _INF_JSON = None
@@ -635,13 +635,11 @@ class Stats:
         return _collection_state.enabled
 
 
-def collect_stats(
-    f: Callable[Concatenate[EndpointFunc[P], P], RestResponse],
-) -> Callable[Concatenate[EndpointFunc[P], P], RestResponse]:
+def collect_stats(f: _Func) -> _Func:
     """Wrap `EndpointFunc.__call__` to record per-endpoint Stats."""
 
     @wraps(f)
-    async def wrapper(self: EndpointFunc[P], *args: P.args, **kwargs: P.kwargs) -> RestResponse:
+    async def wrapper(self: EndpointFunc[Any, Any], *args: Any, **kwargs: Any) -> RestResponse:
         response: RestResponse | None = None
         exception: Exception | None = None
         try:
@@ -658,7 +656,7 @@ def collect_stats(
                 except Exception as rec_err:
                     logger.warning(f"Failed to record API statistics: {rec_err}")
 
-    return wrapper
+    return cast("_Func", wrapper)
 
 
 def _bucket_index(response_time: float) -> int:

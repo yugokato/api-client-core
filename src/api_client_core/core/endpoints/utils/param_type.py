@@ -1,15 +1,30 @@
 from __future__ import annotations
 
 import inspect
-from collections.abc import Sequence
+import sys
+from collections.abc import Callable, Mapping, Sequence
 from functools import reduce
 from operator import or_ as _or_
 from types import NoneType, UnionType
-from typing import TYPE_CHECKING, Annotated, Any, ForwardRef, Literal, TypeVar, Union, get_args, get_origin
+from typing import (
+    TYPE_CHECKING,
+    Annotated,
+    Any,
+    ForwardRef,
+    Literal,
+    TypeVar,
+    Union,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from common_libs.utils import dedup
 
 from ...types import ParamAnnotationType, Query
+
+if sys.version_info >= (3, 14):
+    import annotationlib
 
 if TYPE_CHECKING:
     from typing import _AnnotatedAlias  # type: ignore[attr-defined]
@@ -23,6 +38,61 @@ _SEQUENCE_ORIGINS = (list, set, frozenset, Sequence)
 # which _SEQUENCE_ORIGINS excludes since a *subscripted* tuple may be fixed-length and heterogeneous - a bare
 # `tuple` carries no such shape and is unambiguously repeatable.
 _BARE_SEQUENCE_TYPES = (*_SEQUENCE_ORIGINS, tuple)
+
+
+def get_signature(func: Callable[..., Any]) -> inspect.Signature:
+    """Return a function's signature without failing on an annotation that names something undefined.
+
+    :param func: Function to inspect
+    """
+    if sys.version_info >= (3, 14):
+        return inspect.signature(func, annotation_format=annotationlib.Format.FORWARDREF)
+    return inspect.signature(func)
+
+
+def get_raw_annotations(func: Callable[..., Any]) -> dict[str, Any]:
+    """Return a function's annotations without resolving the ones written as strings. This never evaluates a name
+    that is undefined.
+
+    :param func: Function to inspect
+    """
+    func = inspect.unwrap(func)
+    if sys.version_info >= (3, 14):
+        return annotationlib.get_annotations(func, format=annotationlib.Format.FORWARDREF)
+    return dict(getattr(func, "__annotations__", {}))
+
+
+def resolve_annotations(
+    func: Callable[..., Any], annotations: Mapping[str, Any], localns: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """Resolve the given annotations of a function, and only those, in the module the function is defined in.
+
+    :param func: Function the annotations belong to
+    :param annotations: Raw annotations to resolve, keyed by parameter name (or `return`)
+    :param localns: Additional names visible to the annotations
+    """
+    func = inspect.unwrap(func)
+
+    def holder() -> None: ...
+
+    holder.__annotations__ = dict(annotations)
+    if sys.version_info >= (3, 12):
+        holder.__type_params__ = getattr(func, "__type_params__", ())
+    return get_type_hints(
+        holder, globalns=getattr(func, "__globals__", {}), localns=dict(localns or {}), include_extras=True
+    )
+
+
+def resolve_parameter_annotations(func: Callable[..., Any]) -> dict[str, Any]:
+    """Resolve a function's parameter annotations. A return annotation that can't be resolved never affects them.
+
+    :param func: Function to inspect
+    """
+    try:
+        return get_type_hints(func, include_extras=True)
+    except (NameError, TypeError, AttributeError):
+        parameters = {name: value for name, value in get_raw_annotations(func).items() if name != "return"}
+        return resolve_annotations(func, parameters)
 
 
 def is_type_of(param_type: Any, type_to_check: Any) -> bool:

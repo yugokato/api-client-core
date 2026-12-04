@@ -26,6 +26,7 @@ from .._common.wrappers import apply_wrappers
 from ..core.endpoints.stats import EndpointStat, Stats, StatsCollector
 from ..core.endpoints.utils import param_type as param_type_util
 from ..core.endpoints.utils.endpoint_call import normalize_call_args
+from ..core.endpoints.utils.response_data import get_raw_data
 from ..core.types import File, RestResponse
 from ._constants import (
     CALL_WRAPPERS_KEY,
@@ -430,7 +431,7 @@ def _shape_single_result(
     if options.response_format is ResponseFormat.RAW:
         return ToolResult(content=_bound_text(response._response.text), structured=None, is_error=False)
     if options.response_format is ResponseFormat.JSON:
-        content = _render_bounded_body(_json_safe_body(response.response))
+        content = _render_bounded_body(_json_safe_body(get_raw_data(response)))
         body = json.loads(content)
         # structuredContent must be a JSON object per the MCP spec, so a body that decoded to something
         # else (a list, a string, a bare number, ...) is shown only as text content.
@@ -509,7 +510,7 @@ def _item_full(item: Any, options: ServerOptions) -> dict[str, Any]:
     return {
         "status_code": item.status_code,
         "headers": _filtered_headers(item, options),
-        "body": _json_safe_body(item.response),
+        "body": _json_safe_body(get_raw_data(item)),
     }
 
 
@@ -520,7 +521,7 @@ def _item_body(item: Any) -> Any:
     """
     if isinstance(item, BaseException):
         return {"error": _exception_detail(item)}
-    return _json_safe_body(item.response)
+    return _json_safe_body(get_raw_data(item))
 
 
 def _item_raw(item: Any) -> str:
@@ -650,7 +651,7 @@ def _render_full_payload(response: RestResponse, options: ServerOptions, *, extr
     :param options: Resolved server options
     :param extra: Extra top-level keys (e.g. a `stats` block) to merge into the envelope
     """
-    raw_body = response.response
+    raw_body = get_raw_data(response)
     # The generic "envelope too big, truncate body" step a few lines down must be skipped for an oversized
     # binary body, since that body is already replaced below with a small truncation marker. Applying that
     # step anyway would re-wrap the already-small marker in a second, nested one.

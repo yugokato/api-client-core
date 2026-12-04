@@ -70,7 +70,7 @@ def get_params_signature(func: Callable[..., Any]) -> inspect.Signature:
 
     :param func: Original API function
     """
-    sig = inspect.signature(func)
+    sig = param_type_util.get_signature(func)
     return sig.replace(parameters=[p for n, p in sig.parameters.items() if n != "self"])
 
 
@@ -177,7 +177,7 @@ def get_signature_defaults(func: Callable[..., Any], path: str) -> dict[str, Any
     path_param_names = get_path_param_names(path)
     return {
         name: param.default
-        for name, param in inspect.signature(func).parameters.items()
+        for name, param in param_type_util.get_signature(func).parameters.items()
         if name != "self"
         and name not in path_param_names
         and param.kind not in (inspect.Parameter.VAR_KEYWORD, inspect.Parameter.VAR_POSITIONAL)
