@@ -49,7 +49,7 @@ It uses the [httpx2](https://github.com/pydantic/httpx2)-based REST client from 
   - [Endpoint Object (`Endpoint`)](#endpoint-object-endpoint)
   - [API Statistics (`Stats`)](#api-statistics-stats)
   - [Automatic Discovery (`BaseAPI.init()`)](#automatic-discovery-baseapiinit)
-  - [Typed Responses](#typed-responses)
+  - [Typed Responses (`RestResponse[T]`)](#typed-responses-restresponset)
 - [Authentication](#authentication)
 - [Sync vs Async](#sync-vs-async)
 - [Logging](#logging)
@@ -833,7 +833,7 @@ GET /users
 > `BaseAPI.init()` must be called from an `__init__.py` file. Calling it from any other module raises a `RuntimeError`.
 
 
-## Typed Responses
+## Typed Responses (`RestResponse[T]`)
 
 By default, [`r.response`](#restresponse) is the decoded response data as is (a `dict`, a `list`, etc.). Typed responses are opt-in per endpoint. To convert the data to a specific type `T`, set the endpoint's return annotation to `RestResponse[T]`. `T` can be anything Pydantic's `TypeAdapter` supports, such as a dataclass, a Pydantic model, a `TypedDict`, or `list[User]`. Endpoints annotated with a plain `RestResponse` are unaffected.
 
