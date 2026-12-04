@@ -44,11 +44,14 @@ from api_client_core.mcp.runner import (
 from api_client_core.types import File, RestResponse
 
 from ..tests_cli.conftest import (
+    MISMATCHED_DATA,
     CliTestClient,
     Status,
+    TypedClient,
     WidgetsAPI,
     make_httpx_response,
     make_rest_response,
+    mismatched_data_transport,
 )
 
 
@@ -1312,3 +1315,32 @@ class TestCallWrappers:
             client, entry, {}, ServerOptions(), call_wrappers={"with_repeat": {"num": 3}}
         )
         assert result.structured["results"]["truncated"] is True
+
+
+class TestTypedEndpointResults:
+    """Tests for `dispatch_endpoint_call()` with an endpoint that declares a response data type"""
+
+    @pytest.mark.parametrize(
+        ("call_wrappers", "num_calls"),
+        [(None, 1), ({"with_repeat": {"num": 2}}, 2)],
+    )
+    @pytest.mark.parametrize("response_format", [ResponseFormat.JSON, ResponseFormat.FULL])
+    async def test_result_holds_the_raw_data(
+        self, response_format: ResponseFormat, call_wrappers: dict[str, Any] | None, num_calls: int
+    ) -> None:
+        """Test that the result is the data as the server sent it, even when it doesn't match the declared type"""
+        rest_client = AsyncRestClient("https://example.com/api", transport=mismatched_data_transport())
+        client = TypedClient(rest_client=rest_client, async_mode=True)
+
+        result = await dispatch_endpoint_call(
+            client,
+            _entry(TypedClient, "gizmos", "get_gizmo"),
+            {},
+            ServerOptions(response_format=response_format),
+            call_wrappers=call_wrappers,
+        )
+
+        assert result.is_error is False
+        items = result.structured["results"] if call_wrappers else [result.structured]
+        result_data = [item["body"] for item in items] if response_format is ResponseFormat.FULL else items
+        assert result_data == [MISMATCHED_DATA] * num_calls

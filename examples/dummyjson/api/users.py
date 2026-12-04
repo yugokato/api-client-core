@@ -1,9 +1,61 @@
+from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Annotated, Literal, Unpack
 
 from api_client_core import endpoint
 from api_client_core.types import Alias, Kwargs, RestResponse, Unset
 
 from . import DummyJSONBaseAPI
+
+
+class Role(StrEnum):
+    """User role. A value not listed here makes reading the typed response data fail"""
+
+    ADMIN = "admin"
+    MODERATOR = "moderator"
+    USER = "user"
+
+
+@dataclass
+class Coordinates:
+    """Geographic coordinates"""
+
+    lat: float
+    lng: float
+
+
+@dataclass
+class Address:
+    """A postal address"""
+
+    city: str
+    state: str
+    country: str
+    coordinates: Coordinates
+
+
+@dataclass
+class User:
+    """A user, declaring only the fields this example reads. A response trimmed with `select` lacks some of them"""
+
+    id: int
+    username: str
+    # Pydantic reads the alias from the metadata, so this module imports without Pydantic installed.
+    # With Pydantic, the field can be declared as `first_name: Annotated[str, Field(alias="firstName")]` instead
+    first_name: str = field(metadata={"alias": "firstName"})
+    last_name: str = field(metadata={"alias": "lastName"})
+    email: str
+    age: int
+    role: Role
+    address: Address
+
+
+@dataclass
+class UserSearchResults:
+    """User search results. Keys the models don't declare are dropped from the typed response data"""
+
+    users: list[User]
+    total: int
 
 
 class UsersAPI(DummyJSONBaseAPI):
@@ -33,7 +85,7 @@ class UsersAPI(DummyJSONBaseAPI):
         ...
 
     @endpoint.get("/users/{user_id}")
-    def get_user(self, user_id: int, select: str = Unset, **kwargs: Unpack[Kwargs]) -> RestResponse:
+    def get_user(self, user_id: int, select: str = Unset, **kwargs: Unpack[Kwargs]) -> RestResponse[User]:
         """Get a user by ID
 
         :param user_id: ID of the user to fetch
@@ -42,7 +94,9 @@ class UsersAPI(DummyJSONBaseAPI):
         ...
 
     @endpoint.get("/users/search")
-    def search_users(self, q: str, limit: int = Unset, skip: int = Unset, **kwargs: Unpack[Kwargs]) -> RestResponse:
+    def search_users(
+        self, q: str, limit: int = Unset, skip: int = Unset, **kwargs: Unpack[Kwargs]
+    ) -> RestResponse[UserSearchResults]:
         """Search users by query term
 
         :param q: Search query term

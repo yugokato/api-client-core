@@ -12,13 +12,10 @@ if TYPE_CHECKING:
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
 _F = TypeVar("_F", bound=Callable[..., Any])
-# _TCallWrapperMixin is intentionally unparameterized: bound="CallWrapperMixin[Any]" widens the class-scoped P to
-# Any in the return type of requires_instance-decorated methods that return Callable[P, R], which breaks the
-# propagation of P
-_TCallWrapperMixin = TypeVar("_TCallWrapperMixin", bound="CallWrapperMixin")  # type: ignore[type-arg]
-# _TEndpointFunc is intentionally unparameterized: requires_sync_def is applied across differently-parameterized
-# EndpointFunc subclasses, and bound="EndpointFunc[Any]" would require binding a concrete P here
-_TEndpointFunc = TypeVar("_TEndpointFunc", bound="EndpointFunc")  # type: ignore[type-arg]
+# Both bounds must spell out every argument. An unparameterized bound takes the default response type, and a
+# `with_xxx()` chain on an endpoint with another response type then stops type checking
+_TCallWrapperMixin = TypeVar("_TCallWrapperMixin", bound="CallWrapperMixin[Any, Any]")
+_TEndpointFunc = TypeVar("_TEndpointFunc", bound="EndpointFunc[Any, Any]")
 
 
 def requires_instance(

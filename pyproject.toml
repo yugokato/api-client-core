@@ -29,6 +29,7 @@ classifiers = [
 dynamic = ["version"]
 dependencies = [
     "common-libs[rest-client,http3]@git+https://github.com/yugokato/common-libs",
+    "typing-extensions>=4.12; python_version < '3.13'",
 ]
 
 [project.scripts]
@@ -41,6 +42,9 @@ cli-completion = [
 ]
 mcp = [
     "mcp>=2.1,<3",
+]
+pydantic = [
+    "pydantic>=2.12,<3",
 ]
 
 [dependency-groups]

@@ -1,9 +1,10 @@
 """Unit tests for core endpoints/utils/param_type.py"""
 
 import inspect
+import sys
 import typing
-from collections.abc import Sequence
-from typing import Annotated, Any, ForwardRef, Literal, TypeVar
+from collections.abc import Callable, Sequence
+from typing import Annotated, Any, ForwardRef, Literal, TypeVar, get_args, get_origin
 
 import pytest
 
@@ -12,6 +13,17 @@ from api_client_core.types import Alias, Query
 
 _T = TypeVar("_T")
 _OptionalAlias = _T | None
+
+_FUTURE_ANNOTATIONS = "from __future__ import annotations\n"
+# Without the `__future__` import, Python evaluates annotations lazily only from 3.14
+_ANNOTATION_STYLES = [
+    pytest.param(_FUTURE_ANNOTATIONS, id="future_annotations"),
+    pytest.param(
+        "",
+        id="lazy_annotations",
+        marks=pytest.mark.skipif(sys.version_info < (3, 14), reason="Lazy annotations require Python 3.14"),
+    ),
+]
 
 
 class _DictModel(dict[str, Any]):
@@ -339,3 +351,70 @@ class TestUnwrapAnnotation:
     def test_annotated_wrapping_a_nullable_union_unwraps_both_layers(self) -> None:
         """Test that `Annotated[]` wrapping a nullable union unwraps through both layers in one call"""
         assert param_type_util.unwrap_annotation(Annotated[str | None, "query"]) == (str, True)
+
+
+def _define_function(source: str) -> Callable[..., Any]:
+    """Define the function named `func` from source text, in a module of its own"""
+    namespace: dict[str, Any] = {}
+    exec(source, namespace)
+    return namespace["func"]
+
+
+@pytest.mark.parametrize("header", _ANNOTATION_STYLES)
+class TestReadAnnotations:
+    """Tests for reading the signature and the annotations of a function with param_type_util"""
+
+    def test_signature_is_read_when_a_name_is_undefined(self, header: str) -> None:
+        """Test that an undefined name in an annotation doesn't fail reading the signature"""
+        func = _define_function(f"{header}def func(value: Undefined, size: int = 1) -> Missing: ...")
+
+        signature = param_type_util.get_signature(func)
+
+        assert list(signature.parameters) == ["value", "size"]
+        assert signature.parameters["size"].default == 1
+
+    def test_only_the_given_annotations_are_resolved(self, header: str) -> None:
+        """Test that resolving one annotation isn't affected by another one that can't be resolved"""
+        func = _define_function(f"{header}def func(value: Undefined) -> list[int]: ...")
+        return_annotation = param_type_util.get_raw_annotations(func)["return"]
+
+        resolved = param_type_util.resolve_annotations(func, {"return": return_annotation})
+
+        assert resolved == {"return": list[int]}
+
+    def test_unresolvable_return_annotation_leaves_the_parameters_resolved(self, header: str) -> None:
+        """Test that parameter annotations resolve when the return annotation can't"""
+        func = _define_function(f"{header}def func(value: int, items: list[str]) -> Undefined: ...")
+
+        resolved = param_type_util.resolve_parameter_annotations(func)
+
+        assert resolved == {"value": int, "items": list[str]}
+
+    def test_unresolvable_parameter_annotation_raises(self, header: str) -> None:
+        """Test that a parameter annotation naming something undefined is reported"""
+        func = _define_function(f"{header}def func(value: Undefined) -> int: ...")
+
+        with pytest.raises(NameError, match="Undefined"):
+            param_type_util.resolve_parameter_annotations(func)
+
+
+class TestResolveAnnotations:
+    """Tests for param_type_util.resolve_annotations()"""
+
+    def test_local_names_are_visible(self) -> None:
+        """Test that an annotation may name something given as an additional local name"""
+        func = _define_function(f"{_FUTURE_ANNOTATIONS}def func() -> Local: ...")
+
+        resolved = param_type_util.resolve_annotations(func, param_type_util.get_raw_annotations(func), {"Local": int})
+
+        assert resolved == {"return": int}
+
+    @pytest.mark.skipif(sys.version_info < (3, 12), reason="Type parameter syntax requires Python 3.12")
+    def test_type_parameters_of_the_function_are_visible(self) -> None:
+        """Test that an annotation may name a type parameter of a generic function"""
+        func = _define_function(f"{_FUTURE_ANNOTATIONS}def func[T]() -> list[T]: ...")
+
+        resolved = param_type_util.resolve_annotations(func, param_type_util.get_raw_annotations(func))
+
+        assert get_origin(resolved["return"]) is list
+        assert get_args(resolved["return"]) == getattr(func, "__type_params__")

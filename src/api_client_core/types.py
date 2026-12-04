@@ -13,6 +13,7 @@ from .core.types import (
     MultipartFormData,
     ParamAnnotationType,
     Query,
+    ResponseModelError,
     RestResponse,
     Unset,
 )
@@ -30,6 +31,7 @@ __all__ = [
     "Query",
     "RateLimit",
     "RateLimiter",
+    "ResponseModelError",
     "RestResponse",
     "RetryPolicy",
     "Unset",

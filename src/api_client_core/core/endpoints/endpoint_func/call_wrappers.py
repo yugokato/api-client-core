@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Coroutine, Sequence
 from contextvars import copy_context
 from copy import copy
 from functools import wraps
@@ -14,7 +14,9 @@ from common_libs.job_executor import Job, run_concurrent
 from common_libs.lock import AsyncLock, Lock
 from common_libs.logging import get_logger
 
+from ...types import ResponseT
 from ..stats import Stats
+from ..utils import response_data as response_data_util
 from .decorators import requires_instance, terminal
 
 if TYPE_CHECKING:
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from ...types import RestResponse, _ResponseList, _ResponseOrExceptionList, _ResponsePages
     from ..endpoint import Endpoint
     from ..stats import StatsCollector
+    from ..utils.response_data import DeclaredDataType
     from .endpoint_func import EndpointFunc
 
 
@@ -39,15 +42,16 @@ _WrapperScope = Literal["call", "calls"]
 logger = get_logger(__name__)
 
 
-class CallWrapperMixin(Generic[P]):
+class CallWrapperMixin(Generic[P, ResponseT]):
     """Mixin providing the chainable call wrappers shared by sync and async endpoint funcs."""
 
     # Provided by EndpointFunc.__init__
     api_client: APIClient | None
-    endpoint: Endpoint[P]
+    endpoint: Endpoint[P, ResponseT]
     _instance: BaseAPI[Any] | None
     _owner: type[BaseAPI[Any]]
     _original_func: Callable[..., RestResponse]
+    _declared_data_type: DeclaredDataType | None
 
     def __init__(self) -> None:
         """Initialize the wrapper-composition state used by `_build_call` to compose `with_xxx()` wrappers
@@ -66,10 +70,10 @@ class CallWrapperMixin(Generic[P]):
         condition: int
         | type[Exception]
         | Sequence[int | type[Exception]]
-        | Callable[[RestResponse | Exception], bool] = lambda r: not r.ok,
+        | Callable[[ResponseT | Exception], bool] = lambda r: not r.ok,
         *,
         num_retries: int = 1,
-        retry_after: float | int | Callable[[RestResponse | Exception], float | int] | BackoffStrategy = 5,
+        retry_after: float | int | Callable[[ResponseT | Exception], float | int] | BackoffStrategy = 5,
         safe_methods_only: bool = False,
     ) -> Self:
         """Return a configured, chainable endpoint func that retries on the given condition.
@@ -275,7 +279,7 @@ class CallWrapperMixin(Generic[P]):
 
     @requires_instance
     def with_polling(
-        self, until: Callable[[RestResponse], bool], *, interval: float | int = 5, timeout: float | int = 60
+        self, until: Callable[[ResponseT], bool], *, interval: float | int = 5, timeout: float | int = 60
     ) -> Self:
         """Return a configured, chainable endpoint func that polls until a condition is met.
 
@@ -376,8 +380,8 @@ class CallWrapperMixin(Generic[P]):
     @terminal
     @requires_instance
     def with_pagination(
-        self, get_next: Callable[[RestResponse], dict[str, Any] | None], *, limit: int | None = None
-    ) -> Callable[P, _ResponsePages]:
+        self, get_next: Callable[[ResponseT], dict[str, Any] | None], *, limit: int | None = None
+    ) -> Callable[P, _ResponsePages[ResponseT]]:
         """Return a callable that iterates over paginated responses, one page per API call.
 
         Calls the endpoint, passes each response to `get_next`, and merges the returned params into the next call until
@@ -436,7 +440,9 @@ class CallWrapperMixin(Generic[P]):
 
             return wrapper
 
-        return cast("Callable[P, _ResponsePages]", self._with_wrapper(outermost_wrapper=call_with_pagination))
+        return cast(
+            "Callable[P, _ResponsePages[ResponseT]]", self._with_wrapper(outermost_wrapper=call_with_pagination)
+        )
 
     def _with_wrapper(
         self,
@@ -502,19 +508,47 @@ class CallWrapperMixin(Generic[P]):
         """Whether the owning API client has `raise_on_error` enabled."""
         return self.api_client is not None and self.api_client.raise_on_error
 
-    def _setup_base_call(self, cls: type[EndpointFunc[Any]]) -> None:
-        """Snapshot `cls.__call__` as the base call that `with_xxx()` wrappers compose around, applying
-        `raise_on_error` as the outermost layer on `cls.__call__` itself for the plain (non-chained) call path.
+    def _setup_base_call(self, cls: type[EndpointFunc[Any, Any]]) -> None:
+        """Snapshot `cls.__call__`, with the endpoint's declared data type applied around it if it declares one, as the
+        base call that `with_xxx()` wrappers compose around, and apply `raise_on_error` as the outermost layer on
+        `cls.__call__` itself for the plain (non-chained) call path.
 
-        The `_base_call` snapshot must remain unwrapped so `_build_call` can compose fresh `with_xxx()` chains
-        around it and insert `raise_on_error` at the correct layer itself.
+        The `_base_call` snapshot must not include `raise_on_error`, so `_build_call` can compose fresh `with_xxx()`
+        chains around it and insert `raise_on_error` at the correct layer itself.
 
         :param cls: The instance-private `EndpointFunc` subclass whose `__call__` has just been decorated with
                    request/stream wrappers and any registered endpoint decorators
         """
+        if self._declared_data_type is not None:
+            cls.__call__ = self._make_declared_data_type_wrapper(cls.__call__, self._declared_data_type)  # type: ignore[method-assign]
         self._base_call = cls.__call__
         if self._should_raise_on_error:
             cls.__call__ = self._make_raise_on_error_wrapper(self._base_call)  # type: ignore[method-assign]
+
+    def _make_declared_data_type_wrapper(
+        self, f: Callable[..., Any], declared_data_type: DeclaredDataType
+    ) -> Callable[..., Any]:
+        """Return a wrapper that gives the response of a call the data type this endpoint declares.
+
+        It applies outside request wrappers and registered decorators, so those see the raw data, and inside
+        `raise_on_error` and every `with_xxx()` wrapper. It follows what `f` returns rather than `async_mode`, so that a
+        sync decorator on an async client can return something other than a coroutine.
+
+        :param f: The decorated base call to wrap
+        :param declared_data_type: The data type the endpoint declares
+        """
+
+        async def apply_when_done(result: Coroutine[Any, Any, Any]) -> Any:
+            return response_data_util.apply_declared_data_type(await result, declared_data_type)
+
+        @wraps(f)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            result = f(*args, **kwargs)
+            if asyncio.iscoroutine(result):
+                return apply_when_done(result)
+            return response_data_util.apply_declared_data_type(result, declared_data_type)
+
+        return wrapper
 
     def _make_raise_on_error_wrapper(self, f: Callable[..., Any]) -> Callable[..., Any]:
         """Return a sync or async wrapper that calls `raise_for_status()` on non-2xx responses.
@@ -549,22 +583,22 @@ class CallWrapperMixin(Generic[P]):
             return sync_wrapper
 
 
-class SyncCallWrapperMixin(CallWrapperMixin[P]):
+class SyncCallWrapperMixin(CallWrapperMixin[P, ResponseT]):
     """Mixin providing the sync call wrappers."""
 
     @overload
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: Literal[False] = ...
-    ) -> Callable[P, _ResponseList]: ...
+    ) -> Callable[P, _ResponseList[ResponseT]]: ...
     @overload
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: Literal[True]
-    ) -> Callable[P, _ResponseOrExceptionList]: ...
+    ) -> Callable[P, _ResponseOrExceptionList[ResponseT]]: ...
     @terminal
     @requires_instance
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: bool = False
-    ) -> Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]:
+    ) -> Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]:
         """Return a callable that concurrently makes duplicated API calls to the endpoint.
 
         Call the returned callable with the endpoint's own parameters.
@@ -595,21 +629,23 @@ class SyncCallWrapperMixin(CallWrapperMixin[P]):
             return wrapper
 
         return cast(
-            "Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]",
+            "Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]",
             self._with_wrapper(multi_call_wrapper=call_with_concurrency),
         )
 
     @overload
-    def with_repeat(self, num: int = 2, *, return_exceptions: Literal[False] = ...) -> Callable[P, _ResponseList]: ...
+    def with_repeat(
+        self, num: int = 2, *, return_exceptions: Literal[False] = ...
+    ) -> Callable[P, _ResponseList[ResponseT]]: ...
     @overload
     def with_repeat(
         self, num: int = 2, *, return_exceptions: Literal[True]
-    ) -> Callable[P, _ResponseOrExceptionList]: ...
+    ) -> Callable[P, _ResponseOrExceptionList[ResponseT]]: ...
     @terminal
     @requires_instance
     def with_repeat(
         self, num: int = 2, *, return_exceptions: bool = False
-    ) -> Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]:
+    ) -> Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]:
         """Return a callable that sequentially makes duplicated API calls to the endpoint.
 
         Call the returned callable with the endpoint's own parameters. The endpoint is called num times sequentially.
@@ -644,27 +680,27 @@ class SyncCallWrapperMixin(CallWrapperMixin[P]):
             return wrapper
 
         return cast(
-            "Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]",
+            "Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]",
             self._with_wrapper(multi_call_wrapper=call_with_repeat),
         )
 
 
-class AsyncCallWrapperMixin(CallWrapperMixin[P]):
+class AsyncCallWrapperMixin(CallWrapperMixin[P, ResponseT]):
     """Mixin providing the async call wrappers."""
 
     @overload
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: Literal[False] = ...
-    ) -> Callable[P, _ResponseList]: ...
+    ) -> Callable[P, _ResponseList[ResponseT]]: ...
     @overload
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: Literal[True]
-    ) -> Callable[P, _ResponseOrExceptionList]: ...
+    ) -> Callable[P, _ResponseOrExceptionList[ResponseT]]: ...
     @terminal
     @requires_instance
     def with_concurrency(
         self, num: int = 2, *, max_connections: int | None = None, return_exceptions: bool = False
-    ) -> Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]:
+    ) -> Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]:
         """Return a coroutine callable that concurrently makes duplicated API calls to the endpoint.
 
         Call the returned callable with the endpoint's own parameters.
@@ -715,21 +751,23 @@ class AsyncCallWrapperMixin(CallWrapperMixin[P]):
             return wrapper
 
         return cast(
-            "Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]",
+            "Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]",
             self._with_wrapper(multi_call_wrapper=call_with_concurrency),
         )
 
     @overload
-    def with_repeat(self, num: int = 2, *, return_exceptions: Literal[False] = ...) -> Callable[P, _ResponseList]: ...
+    def with_repeat(
+        self, num: int = 2, *, return_exceptions: Literal[False] = ...
+    ) -> Callable[P, _ResponseList[ResponseT]]: ...
     @overload
     def with_repeat(
         self, num: int = 2, *, return_exceptions: Literal[True]
-    ) -> Callable[P, _ResponseOrExceptionList]: ...
+    ) -> Callable[P, _ResponseOrExceptionList[ResponseT]]: ...
     @terminal
     @requires_instance
     def with_repeat(
         self, num: int = 2, *, return_exceptions: bool = False
-    ) -> Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]:
+    ) -> Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]:
         """Return a coroutine callable that sequentially makes duplicated API calls to the endpoint.
 
         Call the returned callable with the endpoint's own parameters. The endpoint is called num times sequentially.
@@ -764,6 +802,6 @@ class AsyncCallWrapperMixin(CallWrapperMixin[P]):
             return wrapper
 
         return cast(
-            "Callable[P, _ResponseList] | Callable[P, _ResponseOrExceptionList]",
+            "Callable[P, _ResponseList[ResponseT]] | Callable[P, _ResponseOrExceptionList[ResponseT]]",
             self._with_wrapper(multi_call_wrapper=call_with_repeat),
         )

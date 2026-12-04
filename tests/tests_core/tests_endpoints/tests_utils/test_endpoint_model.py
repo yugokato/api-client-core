@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-import typing
 from collections.abc import Callable
 from dataclasses import MISSING, field
 from typing import Annotated, Any
@@ -12,6 +11,7 @@ import pytest
 from pytest_mock import MockerFixture
 
 import api_client_core.core.endpoints.utils.endpoint_model as endpoint_model_util
+import api_client_core.core.endpoints.utils.param_type as param_type_util
 from api_client_core.types import Alias, DataclassModelField, File, Kwargs, Unset
 
 
@@ -428,7 +428,7 @@ class TestCreateEndpointModel:
         def _f(self: Any, name: str) -> None: ...
 
         ef = _FakeEndpointFunc(_f, path="/v1/test-hint-failure")
-        mocker.patch.object(typing, "get_type_hints", side_effect=NameError("unresolvable"))
+        mocker.patch.object(param_type_util, "get_type_hints", side_effect=NameError("unresolvable"))
         mock_log = mocker.patch.object(endpoint_model_util, "logger")
         model = endpoint_model_util.create_endpoint_model(ef)
         # Warning was logged
@@ -442,7 +442,7 @@ class TestCreateEndpointModel:
         def _f(self: Any, name: str) -> None: ...
 
         ef = _FakeEndpointFunc(_f, path="/v1/test-unexpected-error")
-        mocker.patch.object(typing, "get_type_hints", side_effect=RuntimeError("something unexpected"))
+        mocker.patch.object(param_type_util, "get_type_hints", side_effect=RuntimeError("something unexpected"))
         with pytest.raises(RuntimeError, match="something unexpected"):
             endpoint_model_util.create_endpoint_model(ef)
 

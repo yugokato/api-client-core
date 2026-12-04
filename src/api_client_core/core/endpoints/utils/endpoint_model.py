@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import typing
 from collections.abc import Callable, Mapping
 from dataclasses import MISSING, Field, field, make_dataclass
 from functools import lru_cache
@@ -10,16 +9,7 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, Optional, Union, Unpa
 from common_libs.logging import get_logger
 from common_libs.naming import clean_obj_name
 
-from ...types import (
-    Alias,
-    DataclassModel,
-    DataclassModelField,
-    EndpointModel,
-    File,
-    Kwargs,
-    ParamAnnotationType,
-    Unset,
-)
+from ...types import Alias, DataclassModel, DataclassModelField, EndpointModel, File, Kwargs, ParamAnnotationType, Unset
 from . import endpoint_call as endpoint_call_util
 from . import param_type as param_type_util
 
@@ -52,12 +42,12 @@ def create_endpoint_model(
     path_param_fields: list[DataclassModelField] = []
     body_or_query_param_fields: list[DataclassModelField] = []
     try:
-        resolved_hints = typing.get_type_hints(endpoint_func._original_func, include_extras=True)
+        resolved_hints = param_type_util.resolve_parameter_annotations(endpoint_func._original_func)
     except (NameError, TypeError, AttributeError) as e:
         func_name = f"{endpoint_func._owner.__name__}.{endpoint_func._original_func.__name__}"
         logger.warning(f"[{func_name}]: Failed to resolve type hints: {e}. Falling back to unresolved annotations.")
         resolved_hints = {}
-    sig = inspect.signature(endpoint_func._original_func)
+    sig = param_type_util.get_signature(endpoint_func._original_func)
     for name, param_obj in sig.parameters.items():
         if name == "self" or param_obj.kind == inspect.Parameter.VAR_KEYWORD:
             continue

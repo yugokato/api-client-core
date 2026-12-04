@@ -56,6 +56,11 @@ def api_client_factory(module_mocker: MockerFixture) -> Callable[..., APIClient]
     class _APIClient(APIClient):
         app_name = "test"
 
+    # A test may replace `request` itself before it creates a client. These first patches come before any
+    # function-scoped fixture, so undoing the module's patches restores the real methods
+    for client_class in (Client, AsyncClient):
+        module_mocker.patch.object(client_class, "request")
+
     def create(async_mode: bool = False, raise_on_error: bool = False) -> APIClient:
         base_url = "https://example.com/api"
         rest_client: RestClient | AsyncRestClient
