@@ -132,7 +132,7 @@ The same endpoint definition works in both `sync` and `async` mode. See [Sync vs
 </details>
 
 > [!NOTE]
-> You can optionally specify a response model (dataclass, Pydantic model, etc.) in the return annotation to get typed response data, e.g. `-> RestResponse[User]`. In this case, `r.response` returns a `User` object instead of a dictionary. This requires the `pydantic` extra. See [Typed Responses](#typed-responses).
+> You can optionally specify a response model (dataclass, Pydantic model, etc.) in the return annotation to get typed response data, e.g. `-> RestResponse[User]`. In this case, `r.response` returns a `User` object instead of a dictionary. This requires the `pydantic` extra. See [Typed Responses](#typed-responses-restresponset).
 
 
 ### CLI
@@ -1024,9 +1024,9 @@ See [`mcp/README.md`](src/api_client_core/mcp/README.md) for the full MCP guide.
 The object returned by every endpoint call. Key attributes:
 
 | Attribute       | Type               | Description                                                                                                  |
-|-----------------|--------------------|-----------------------------------------------------------------------------------------------------------------------------------------------------|
+|-----------------|--------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `status_code`   | `int`              | HTTP status code.                                                                                             |
-| `response`      | `Any`              | Decoded response data (dict, list, str, number, bool, or `None`), or an instance of the declared type for a [typed endpoint](#typed-responses). |
+| `response`      | `Any`              | Decoded response data (dict, list, str, number, bool, or `None`), or an instance of the declared type for a [typed endpoint](#typed-responses-restresponset). |
 | `ok`            | `bool`             | `True` if `200 <= status_code < 300`.                                                                        |
 | `request`       | `Request`          | The underlying `httpx2` request object, extended with `request_id`, `start_time`, `end_time`, and `retried`. |
 | `_response`     | `httpx2.Response`  | Raw `httpx2` response. Provides access for streaming and low-level response details.                         |
@@ -1139,7 +1139,7 @@ from api_client_core.types import Alias, Kwargs, Query, RestResponse, Unset
 | `Alias`              | `Annotated` marker overriding a parameter's wire name.                               |
 | `File`               | A single file for a `multipart/form-data` upload.                                    |
 | `MultipartFormData`  | A mapping of named `File`s for a multi-file upload.                                  |
-| `ResponseModelError` | Raised on reading [typed response data](#typed-responses) that fails to convert.     |
+| `ResponseModelError` | Raised on reading [typed response data](#typed-responses-restresponset) that fails to convert. |
 
 **Model and extension-point types** — for building or introspecting parameter models:
 
