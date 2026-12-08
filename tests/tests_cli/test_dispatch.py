@@ -122,6 +122,21 @@ class TestDispatch:
         assert mock_run.call_args.args == (mock_client_class, ["--log-level", "DEBUG", "resource", "command"])
         assert mock_run.call_args.kwargs["log_level"] == "DEBUG"
 
+    @pytest.mark.parametrize(
+        "env_flag", [pytest.param(["--env", "stg"], id="separate"), pytest.param(["--env=stg"], id="joined")]
+    )
+    def test_env_flag_before_the_app_name_still_resolves_it(self, env_flag: list[str], mocker: MockerFixture) -> None:
+        """Test that --env given ahead of the app name is skipped over to resolve it, and kept for run()"""
+        mock_client_class = mocker.MagicMock()
+        mock_find_client = mocker.patch("api_client_core.cli.dispatch.find_client", return_value=mock_client_class)
+        mock_run = mocker.patch("api_client_core.cli.dispatch.run", return_value=0)
+
+        exit_code = dispatch([*env_flag, "my-app", "resource", "command"])
+
+        assert exit_code == 0
+        mock_find_client.assert_called_once_with("my-app")
+        assert mock_run.call_args.args == (mock_client_class, [*env_flag, "resource", "command"])
+
     def test_a_dangling_global_flag_with_no_app_name_shows_help(self, capsys: CaptureFixture[str]) -> None:
         """Test that `--base-url` given with no app name at all (its value consumed, nothing left) is
         treated the same as an empty argv, rather than blaming the URL for being an invalid app name."""

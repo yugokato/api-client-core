@@ -55,6 +55,7 @@ class ServerOptions:
     all_headers: bool = False
     response_format: ResponseFormat = ResponseFormat.FULL
     base_url: str | None = None
+    env: str | None = None
     headers: tuple[tuple[str, str], ...] = ()
     log_requests: bool = False
 

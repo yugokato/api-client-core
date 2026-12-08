@@ -7,23 +7,21 @@ from api_client_core.logging import setup_logging
 
 from .._common.console import STDERR_LOGGING_DELTA_CONFIG, real_stdout, write_error
 from .._common.discovery import ensure_project_on_sys_path, find_client
-from ._constants import HELP_FLAGS, PROG, Flag
+from ._constants import GLOBAL_VALUE_FLAGS, HELP_FLAGS, PROG, Flag
 from .builder import build_initial_parser
 from .params import peek_log_level
 from .runner import run
-
-_GLOBAL_VALUE_FLAGS = (Flag.BASE_URL, Flag.LOG_LEVEL)
 
 
 def dispatch(argv: list[str] | None = None) -> int:
     """Resolve the leading token to a discovered `APIClient` subclass and dispatch the call.
 
-    A `--base-url`/`--log-level` given ahead of the app name is skipped over rather than mistaken for it, so
-    `api-client --log-level DEBUG my-app ...` resolves the app the same way `api-client my-app --log-level
-    DEBUG ...` already does. `-h`/`--help`/`--version` given ahead of the app name (or with no app name at
-    all) are honored the same way they are as the very first token, rather than being mistaken for an
-    unrecognized option. Any other leading option - a genuine typo, or a flag given with no app name at all -
-    is reported as a dedicated usage error naming it, instead of a confusing "invalid app name" message.
+    A `--base-url`/`--env`/`--log-level` given ahead of the app name is skipped over rather than mistaken for it, so
+    `api-client --log-level DEBUG my-app ...` resolves the app the same way `api-client my-app --log-level DEBUG ...`
+    already does. `-h`/`--help`/`--version` given ahead of the app name (or with no app name at all) are honored the
+    same way they are as the very first token, rather than being mistaken for an unrecognized option. Any other leading
+    option - a genuine typo, or a flag given with no app name at all - is reported as a dedicated usage error naming it,
+    instead of a confusing "invalid app name" message.
 
     A `--log-level` given anywhere in `argv`, including ahead of the app name, is honored on every path
     through this function, not just the one that goes on to resolve a client: an empty `argv`, a leading
@@ -81,7 +79,7 @@ def dispatch(argv: list[str] | None = None) -> int:
 
 
 def _peek_app_name(argv: list[str]) -> tuple[str | None, list[str], str | None]:
-    """Find the app name token in `argv`, skipping any `--base-url`/`--log-level` given ahead of it.
+    """Find the app name token in `argv`, skipping any global value flag given ahead of it.
 
     Scans left to right, skipping a recognized global flag (and its value, if any) at each step, until it
     finds either the app name - the first token that isn't one of those flags or their value - or a leading
@@ -89,9 +87,9 @@ def _peek_app_name(argv: list[str]) -> tuple[str | None, list[str], str | None]:
     still recognizes and handles, a genuine unrecognized option, or a recognized global flag that's missing
     its own value (the last token in `argv`, with no `=value` and nothing following it) - the caller reports
     the latter two as distinct usage errors. A flag's value may be given as a separate following token or
-    joined with `=` (e.g. `--base-url=https://x`), matching argparse's own accepted forms. `--base-url`/
-    `--log-level` given *after* the app name are left untouched in `rest` for the real per-level parsers to
-    see again, exactly as an app name given with no leading flags already works today.
+    joined with `=` (e.g. `--base-url=https://x`), matching argparse's own accepted forms. A global value
+    flag given *after* the app name is left untouched in `rest` for the real per-level parsers to see again,
+    exactly as an app name given with no leading flags already works today.
 
     :param argv: Full argument list, including the app name wherever it appears
     """
@@ -99,7 +97,7 @@ def _peek_app_name(argv: list[str]) -> tuple[str | None, list[str], str | None]:
     while i < len(argv):
         token = argv[i]
         flag, eq, _value = token.partition("=")
-        if flag in _GLOBAL_VALUE_FLAGS:
+        if flag in GLOBAL_VALUE_FLAGS:
             if not eq and i + 1 >= len(argv):
                 # The flag is missing its own value: reported as such by the caller, rather than silently
                 # falling through to the end of argv, which would otherwise be indistinguishable from no

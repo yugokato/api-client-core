@@ -245,6 +245,15 @@ def _add_base_url_argument(target: argparse._ActionsContainer, *, default: Any) 
     target.add_argument(Flag.BASE_URL, default=default, help="Override the client's base URL")
 
 
+def _add_env_argument(target: argparse._ActionsContainer, *, default: Any) -> None:
+    """Add the `--env` flag shared by the top-level, resource, and leaf-command parsers.
+
+    :param target: Top-level parser, resource parser, or leaf-command argument group to add the flag to
+    :param default: Default applied to the flag when it isn't given at this level
+    """
+    target.add_argument(Flag.ENV, default=default, help="Target environment, passed to the client as `env`")
+
+
 def _add_log_level_argument(target: argparse._ActionsContainer, *, default: Any) -> None:
     """Add the `--log-level` flag shared by the top-level, resource, and leaf-command parsers.
 
@@ -262,9 +271,9 @@ def _add_log_level_argument(target: argparse._ActionsContainer, *, default: Any)
 
 
 def _add_common_arguments(target: argparse._ActionsContainer, *, default: Any) -> None:
-    """Add `--base-url` and `--log-level` to a single container, for the top-level and resource parsers.
+    """Add `--base-url`, `--env`, and `--log-level` to a single container, for the top-level and resource parsers.
 
-    Registered at both levels so either flag can be given anywhere on the command line. The leaf command
+    Registered at both levels so each flag can be given anywhere on the command line. The leaf command
     parser adds them separately instead, alongside the rest of its own `options` group.
 
     `default` must be `None` for the top-level parser and `argparse.SUPPRESS` for a resource or leaf parser:
@@ -273,9 +282,10 @@ def _add_common_arguments(target: argparse._ActionsContainer, *, default: Any) -
     untouched instead, letting an outer value stand while an inner value, when given, still wins.
 
     :param target: Top-level parser or resource parser to add the flags to
-    :param default: Default applied to both flags when neither is given at this level
+    :param default: Default applied to each flag when it isn't given at this level
     """
     _add_base_url_argument(target, default=default)
+    _add_env_argument(target, default=default)
     _add_log_level_argument(target, default=default)
 
 
@@ -309,6 +319,7 @@ def _add_call_ctrl_arguments(parser: ArgumentParser) -> None:
         help="Show this help message and exit (-h: summary, --help: full details)",
     )
     _add_base_url_argument(options_group, default=argparse.SUPPRESS)
+    _add_env_argument(options_group, default=argparse.SUPPRESS)
     _add_log_level_argument(options_group, default=argparse.SUPPRESS)
     options_group.add_argument(
         "-o",

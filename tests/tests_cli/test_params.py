@@ -93,6 +93,25 @@ def reserved_cli_flag_api_class() -> type[BaseAPI]:
 
 
 @pytest.fixture
+def reserved_env_flag_api_class() -> type[BaseAPI]:
+    """A synthetic API class with a parameter literally named `env`, colliding with the CLI's own
+    reserved `--env` control flag (see `RESERVED_CLI_FLAGS`).
+    """
+
+    class ReservedEnvFlagAPI(BaseAPI):
+        """A synthetic API class exercising a reserved-env-flag collision."""
+
+        app_name = "cli-test"
+
+        @endpoint.post("/things")
+        def make_thing(self, env: str, **kwargs: Unpack[Kwargs]) -> RestResponse:
+            """Make a thing"""
+            ...
+
+    return ReservedEnvFlagAPI
+
+
+@pytest.fixture
 def reserved_help_flag_api_class() -> type[BaseAPI]:
     """A synthetic API class with a parameter literally named `help`, colliding with argparse's own
     auto-added `-h`/`--help` flag (see `RESERVED_CLI_FLAGS`).
@@ -1082,6 +1101,7 @@ class TestAddEndpointArguments:
         [
             ("reserved_header_flag_api_class", "--header", "header_"),
             ("reserved_help_flag_api_class", "--help", "help_"),
+            ("reserved_env_flag_api_class", "--env", "env_"),
         ],
     )
     def test_param_colliding_with_a_reserved_flag_is_exposed_under_a_trailing_underscore_alias(
@@ -1093,7 +1113,7 @@ class TestAddEndpointArguments:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Test that a parameter whose own derived flag collides with a reserved CLI flag (`--header`,
-        `--help`) is renamed to a trailing-underscore alias instead of dropped, so it stays reachable from
+        `--help`, `--env`) is renamed to a trailing-underscore alias instead of dropped, so it stays reachable from
         the CLI, avoiding the opaque `conflicting option strings` argparse itself would otherwise raise
         once `builder._add_call_ctrl_arguments()` adds the same flag a second time. The rename is logged
         at DEBUG, not WARNING, since it reruns on every invocation of any command on the same client

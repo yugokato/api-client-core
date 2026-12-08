@@ -117,6 +117,7 @@ class Flag(StrEnum):
     ALL_HEADERS = "--all-headers"
     RESPONSE_FORMAT = "--response-format"
     BASE_URL = "--base-url"
+    ENV = "--env"
     HEADER = "--header"
     LOG_LEVEL = "--log-level"
     LOG_REQUESTS = "--log-requests"

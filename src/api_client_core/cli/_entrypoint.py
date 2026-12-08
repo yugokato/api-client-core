@@ -20,7 +20,7 @@ from .._common.console import reserve_stdout
 from .._common.paths import find_project_root, project_roots
 from ._cache import cache_key, load_cache, mark_completion_registered, save_cache
 from ._completion_schema import CompletionTree, OptSpec
-from ._constants import PROG, Flag
+from ._constants import GLOBAL_VALUE_FLAGS, PROG, Flag
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -181,14 +181,13 @@ def _typed_app_and_resource() -> tuple[str | None, str | None] | None:
     request can't possibly need.
 
     Reads the same `COMP_LINE`/`COMP_POINT`/`_ARGCOMPLETE` env vars, and the same word-splitting
-    (`argcomplete.split_line()`), that `argcomplete.autocomplete()` itself uses to resolve the words already
-    typed, rather than a separately-derived guess that could disagree with it. Mirrors `dispatch.py`'s own
-    `_peek_app_name()` in skipping over a `--base-url`/`--log-level` flag (and its value) given ahead of
-    either name, but is deliberately reimplemented here rather than imported: `dispatch.py` pulls in this
-    package's full runtime dependency chain at module scope, exactly what this module (on the shell-completion
-    hot path) exists to avoid paying for on every keystroke. Stops at the first token it doesn't recognize
-    (any other flag, or a positional beyond the second) rather than guessing further, so a wrong guess can
-    only make the caller build *more* of the tree than strictly needed, never less.
+    (`argcomplete.split_line()`), that `argcomplete.autocomplete()` itself uses to resolve the words already typed,
+    rather than a separately-derived guess that could disagree with it. Mirrors `dispatch.py`'s own `_peek_app_name()`
+    in skipping over a global value flag (and its value) given ahead of either name, but is deliberately reimplemented
+    here rather than imported: `dispatch.py` pulls in this package's full runtime dependency chain at module scope,
+    exactly what this module (on the shell-completion hot path) exists to avoid paying for on every keystroke. Stops at
+    the first token it doesn't recognize (any other flag, or a positional beyond the second) rather than guessing
+    further, so a wrong guess can only make the caller build *more* of the tree than strictly needed, never less.
 
     Returns `None` on any missing or malformed completion-request state, so the caller falls back to building
     the whole tree rather than risking an incorrect prune.
@@ -209,7 +208,7 @@ def _typed_app_and_resource() -> tuple[str | None, str | None] | None:
     while i < len(argv) and len(found) < 2:
         token = argv[i]
         flag, eq, _value = token.partition("=")
-        if flag in (Flag.BASE_URL, Flag.LOG_LEVEL):
+        if flag in GLOBAL_VALUE_FLAGS:
             i += 1 if eq or i + 1 >= len(argv) else 2
             continue
         if token.startswith("-"):
