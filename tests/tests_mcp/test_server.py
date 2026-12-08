@@ -20,6 +20,7 @@ from api_client_core import APIClient  # noqa: E402
 from api_client_core._common.console import reserve_stdout  # noqa: E402
 from api_client_core.mcp import server  # noqa: E402
 from api_client_core.mcp._constants import Mode  # noqa: E402
+from api_client_core.mcp._entrypoint import _build_parser, _options_from_args  # noqa: E402
 from api_client_core.mcp.catalog import ServerOptions, build_catalog  # noqa: E402
 from api_client_core.mcp.server import (  # noqa: E402
     _apply_headers,
@@ -61,6 +62,28 @@ class TestConstructClient:
         """Test that --base-url overrides the client's default base URL"""
         client = await _construct_client(CliTestClient, ServerOptions(base_url="https://override.example.com"))
         assert str(client.base_url).rstrip("/") == "https://override.example.com"
+
+    @pytest.mark.parametrize(
+        ("argv", "expected_env"),
+        [pytest.param(["--env", "stg"], "stg", id="given"), pytest.param([], "dev", id="omitted")],
+    )
+    async def test_env_flag_is_passed_to_the_client_only_when_given(self, argv: list[str], expected_env: str) -> None:
+        """Test that --env on the command line reaches the client constructor, and that its own default
+        applies otherwise
+        """
+
+        class _EnvClient(APIClient):
+            app_name = "env-test"
+
+            def __init__(self, *, async_mode: bool = False, env: str = "dev") -> None:
+                super().__init__(base_url=_BASE_URL, async_mode=async_mode, env=env)
+
+        options = _options_from_args(_build_parser().parse_args(["env-test", *argv]))
+
+        client = await _construct_client(_EnvClient, options)
+
+        assert client.env == expected_env
+        await client.aclose()
 
     async def test_client_whose_constructor_rejects_the_async_mode_kwarg_raises_actionably(self) -> None:
         """Test that a client whose __init__ doesn't even accept async_mode raises a RuntimeError

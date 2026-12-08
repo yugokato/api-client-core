@@ -370,7 +370,7 @@ wheels = [
 [[package]]
 name = "common-libs"
 version = "0.0.0"
-source = { git = "https://github.com/yugokato/common-libs#c89419a181f91d17abe5809801c75b982173bd88" }
+source = { git = "https://github.com/yugokato/common-libs#8626025d4509967235a3867323457763a7e4d1ba" }
 dependencies = [
     { name = "filelock" },
     { name = "python-dotenv" },

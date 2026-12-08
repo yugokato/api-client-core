@@ -1854,6 +1854,16 @@ class TestBuildCompletionEntry:
 
         assert entry == tree["cli-test"]
 
+    def test_env_flag_is_offered_at_every_level(self) -> None:
+        """Test that the client, resource, and command entries each offer --env for completion"""
+        entry = build_completion_entry(CliTestClient)
+        resource = entry["resources"]["widgets"]
+        levels = {"client": entry["opts"], "resource": resource["opts"], "command": resource["commands"]["get-widget"]}
+
+        offering_levels = [level for level, specs in levels.items() if any(Flag.ENV in spec["opts"] for spec in specs)]
+
+        assert offering_levels == list(levels)
+
 
 class TestToKebabCase:
     """Tests for `_to_kebab_case()`'s mapping from a Python identifier (attribute or function name) to a

@@ -983,8 +983,7 @@ class TestCallEndpoint:
 
         def handler(request: httpx2.Request) -> httpx2.Response:
             captured["body"] = json.loads(request.content)
-            # Stream-backed, not preloaded via json=, so the client reads it the same way a real
-            # transport does and populates .elapsed the way the logging hook needs.
+            # Stream-backed, so the client reads it the same way it reads a response from the network
             return httpx2.Response(
                 200,
                 stream=httpx2.ByteStream(json.dumps({"ok": True}).encode()),

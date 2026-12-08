@@ -103,6 +103,8 @@ async def _construct_client(client_class: type[APIClient], options: ServerOption
     kwargs: dict[str, Any] = {"async_mode": True}
     if options.base_url:
         kwargs["base_url"] = options.base_url
+    if options.env is not None:
+        kwargs["env"] = options.env
     client = client_class(**kwargs)
     if not client.async_mode:
         await _close_client(client)

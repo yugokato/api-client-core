@@ -21,8 +21,8 @@ class OptSpec(TypedDict):
 class ResourceSpec(TypedDict):
     """One resource's own flags, plus its `command_name -> [OptSpec, ...]` map.
 
-    `opts` covers the `--base-url`/`--log-level` flags registered directly on the resource parser, distinct
-    from each of its commands' own flags.
+    `opts` covers the global value flags (e.g. `--base-url`) registered directly on the resource parser,
+    distinct from each of its commands' own flags.
     """
 
     opts: list[OptSpec]

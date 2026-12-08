@@ -24,6 +24,7 @@ class Flag(StrEnum):
     HELP = "--help"
     VERSION = "--version"
     BASE_URL = "--base-url"
+    ENV = "--env"
     LOG_LEVEL = "--log-level"
     OUTPUT = "--output"
     QUIET = "--quiet"
@@ -60,6 +61,8 @@ class Output(StrEnum):
 
 
 HELP_FLAGS: tuple[str, ...] = ("-h", Flag.HELP)
+# Flags taking a value that are accepted at every level, including ahead of the app name
+GLOBAL_VALUE_FLAGS: tuple[str, ...] = (Flag.BASE_URL, Flag.ENV, Flag.LOG_LEVEL)
 # Option strings a generated endpoint-parameter flag must not collide with. --version is registered only on
 # the top-level parser, which carries no generated parameters, so it can't collide and is left out here.
 RESERVED_CLI_FLAGS: frozenset[str] = (frozenset(Flag) | frozenset(WrapperFlag)) - {Flag.VERSION}

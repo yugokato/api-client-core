@@ -78,6 +78,9 @@ def run(
     level (`build_client_parser()` registers each subparsers action as not required for this exact reason),
     not just told that something is missing.
 
+    `--base-url` and `--env` are passed to the client constructor only when given, so its own defaults apply
+    otherwise.
+
     :param client_class: Concrete `APIClient` subclass to drive. Must construct in sync mode (`async_mode=False`, the
                          default), since the CLI drives it synchronously
     :param argv: Argument list to parse. Defaults to `sys.argv[1:]` (argparse's own default)
@@ -113,6 +116,8 @@ def run(
         setup_logging(delta_config=STDERR_LOGGING_DELTA_CONFIG, level=args.log_level)
     if args.base_url:
         client_kwargs["base_url"] = args.base_url
+    if args.env is not None:
+        client_kwargs["env"] = args.env
 
     try:
         client = client_class(**client_kwargs)

@@ -437,11 +437,14 @@ class TestTypedAppAndResource:
         monkeypatch.setenv("COMP_POINT", str(len(line)))
         assert entrypoint._typed_app_and_resource() == ("cli-test", "widgets")
 
-    def test_skips_a_global_value_flag_given_ahead_of_the_app_name(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """Test that --base-url/--log-level (and its value) given ahead of the app name is skipped over,
-        mirroring dispatch.py's own _peek_app_name(), rather than being mistaken for the app name itself
+    @pytest.mark.parametrize("global_flag", ["--log-level DEBUG", "--env stg"])
+    def test_skips_a_global_value_flag_given_ahead_of_the_app_name(
+        self, global_flag: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Test that a global flag (and its value) given ahead of the app name is skipped over, mirroring
+        dispatch.py's own _peek_app_name(), rather than being mistaken for the app name itself
         """
-        line = "api-client --log-level DEBUG cli-test wid"
+        line = f"api-client {global_flag} cli-test wid"
         monkeypatch.setenv("_ARGCOMPLETE", "1")
         monkeypatch.setenv("COMP_LINE", line)
         monkeypatch.setenv("COMP_POINT", str(len(line)))

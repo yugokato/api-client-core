@@ -203,6 +203,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "the default), the bare decoded body (json), or undecoded response text (raw)",
     )
     parser.add_argument(Flag.BASE_URL, metavar="URL", help="Override the client's default base URL")
+    parser.add_argument(Flag.ENV, metavar="NAME", help="Target environment, passed to the client as `env`")
     parser.add_argument(
         "-H",
         Flag.HEADER,
@@ -256,6 +257,7 @@ def _options_from_args(args: argparse.Namespace) -> ServerOptions:
         all_headers=args.all_headers,
         response_format=ResponseFormat(args.response_format),
         base_url=args.base_url,
+        env=args.env,
         headers=tuple(args.header),
         log_requests=args.log_requests,
     )

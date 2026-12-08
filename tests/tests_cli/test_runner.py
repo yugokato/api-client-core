@@ -2,7 +2,8 @@
 
 import json
 import sys
-from typing import Any
+from functools import cached_property
+from typing import Any, Unpack
 
 import httpx2
 import pytest
@@ -14,11 +15,12 @@ from httpx2 import Client, ConnectError, HTTPError, Request
 from pytest import CaptureFixture
 from pytest_mock import MockerFixture
 
-from api_client_core import APIClient
+from api_client_core import APIClient, BaseAPI, endpoint
 from api_client_core._common.console import real_stdout, reserve_stdout
 from api_client_core.cli.builder import build_client_parser
 from api_client_core.cli.runner import _request_line, run
 from api_client_core.core.endpoints.endpoint import Endpoint
+from api_client_core.types import Kwargs, RestResponse, Unset
 
 from .conftest import (
     MISMATCHED_DATA,
@@ -30,6 +32,15 @@ from .conftest import (
     make_rest_response,
     mismatched_data_transport,
 )
+
+
+class _DeploysAPI(BaseAPI):
+    """A synthetic API class whose endpoint takes an `env` parameter of its own"""
+
+    @endpoint.post("/deploys")
+    def create_deploy(self, env: str = Unset, **kwargs: Unpack[Kwargs]) -> RestResponse:
+        """Create a deploy"""
+        ...
 
 
 class TestRun:
@@ -642,6 +653,77 @@ class TestStdoutGuard:
         err = capsys.readouterr().err
         assert err != remove_color_code(err)
         assert f"{ColorCodes.BLUE}{ColorCodes.BOLD}usage: " in err
+
+
+class TestEnvFlag:
+    """Tests for `run()`'s `--env` flag"""
+
+    @pytest.fixture
+    def constructed_envs(self) -> list[str | None]:
+        """Every `env` the client was constructed with"""
+        return []
+
+    @pytest.fixture
+    def EnvClient(self, constructed_envs: list[str | None]) -> type[APIClient]:
+        """A client class that defaults `env` to `dev` and records the value it ends up with"""
+
+        class _EnvClient(APIClient):
+            app_name = "env-test"
+
+            def __init__(self, *, env: str = "dev") -> None:
+                super().__init__(base_url="https://example.com/api", env=env)
+                constructed_envs.append(self.env)
+
+            @cached_property
+            def deploys(self) -> _DeploysAPI:
+                return _DeploysAPI(self)
+
+        return _EnvClient
+
+    @pytest.fixture
+    def mock_call(self, mocker: MockerFixture) -> Any:
+        """Replace the request lifecycle so that no request is sent"""
+        return mocker.patch.object(Endpoint, "_call", return_value=make_rest_response(mocker, 200))
+
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            pytest.param(["--env", "stg", "deploys", "create-deploy"], id="before-resource"),
+            pytest.param(["deploys", "--env", "stg", "create-deploy"], id="before-command"),
+            pytest.param(["deploys", "create-deploy", "--env", "stg"], id="after-command"),
+            pytest.param(["deploys", "create-deploy", "--env=stg"], id="joined-with-equals"),
+        ],
+    )
+    def test_env_flag_is_passed_to_the_client_constructor(
+        self, argv: list[str], EnvClient: type[APIClient], constructed_envs: list[str | None], mock_call: Any
+    ) -> None:
+        """Test that --env, at any position, reaches the client constructor and is not sent as a parameter"""
+        exit_code = run(EnvClient, argv)
+
+        assert exit_code == 0
+        assert constructed_envs == ["stg"]
+        assert "env" not in mock_call.call_args.kwargs
+
+    def test_omitted_env_flag_keeps_the_client_default(
+        self, EnvClient: type[APIClient], constructed_envs: list[str | None], mock_call: Any
+    ) -> None:
+        """Test that the client constructor's own `env` default applies when --env isn't given"""
+        exit_code = run(EnvClient, ["deploys", "create-deploy"])
+
+        assert exit_code == 0
+        assert constructed_envs == ["dev"]
+
+    def test_env_endpoint_parameter_is_still_sent_under_its_alias_flag(
+        self, EnvClient: type[APIClient], constructed_envs: list[str | None], mock_call: Any
+    ) -> None:
+        """Test that an endpoint parameter named `env` is given with --env_ and sent as `env`, independently
+        of the client's --env
+        """
+        exit_code = run(EnvClient, ["deploys", "create-deploy", "--env_", "prod", "--env", "stg"])
+
+        assert exit_code == 0
+        assert constructed_envs == ["stg"]
+        assert mock_call.call_args.kwargs["env"] == "prod"
 
 
 class TestHeaderFlag:
