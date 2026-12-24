@@ -13,9 +13,9 @@ From the same endpoint definitions, the framework also automatically generates C
 flowchart LR
     E(["`**@endpoint** definition`"])
 
-    E -.-> P["`**Python API**<br/>(sync/async)`"]
-    E -.-> C["`**CLI**<br/>(command)`"]
-    E -.-> M["`**MCP Tool**<br/>(static/dynamic)`"]
+    E -.-> P["`🧑‍💻 **Python API**<br/>(sync/async)`"]
+    E -.-> C["`🖥️ **CLI**<br/>(command)`"]
+    E -.-> M["`🤖 **MCP Tool**<br/>(static/dynamic)`"]
 
     subgraph I["Interfaces"]
         direction TB
