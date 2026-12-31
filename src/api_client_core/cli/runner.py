@@ -23,6 +23,7 @@ from api_client_core.core.types import RestResponse
 from api_client_core.logging import setup_logging
 
 from .._common.console import STDERR_LOGGING_DELTA_CONFIG, real_stdout, write_error
+from .._common.request_line import format_request_line
 from ._constants import Output
 from .builder import build_client_parser
 from .params import collect_call_kwargs, reset_stdin_state
@@ -314,7 +315,7 @@ def _request_line(result: list[Any]) -> str | None:
         else:
             request = get_request_from_exception(item)
         if request is not None:
-            return f"{request.method.upper()} {request.url!s}"
+            return format_request_line(request)
     return None
 
 

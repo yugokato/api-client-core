@@ -25,6 +25,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
+from common_libs.clients.rest_client.auth import APIKeyAuth
 from common_libs.clients.rest_client.types import Response
 from httpx2 import HTTPStatusError
 from pytest_mock import MockerFixture
@@ -186,6 +187,29 @@ class CliTestClient(APIClient):
     def gadgets(self) -> GadgetsAPI:
         return GadgetsAPI(self)
 
+
+# Each case is a base URL, the REST client options that put a secret on the request, and the URL an error line shows for
+# a request of widget 1
+SECRET_URL_CASES = [
+    pytest.param(
+        "https://user:s3cret@example.com/api",
+        {},
+        "https://user:******@example.com/api/widgets/1",
+        id="password",
+    ),
+    pytest.param(
+        "https://example.com/api",
+        {"params": {"api_key": "s3cret"}},
+        "https://example.com/api/widgets/1?api_key=******",
+        id="known-name",
+    ),
+    pytest.param(
+        "https://example.com/api",
+        {"auth": APIKeyAuth("s3cret", name="x_custom", location="query")},
+        "https://example.com/api/widgets/1?x_custom=******",
+        id="custom-auth-name",
+    ),
+]
 
 # Data that doesn't match the type the typed endpoint declares
 MISMATCHED_DATA = {"name": 1}

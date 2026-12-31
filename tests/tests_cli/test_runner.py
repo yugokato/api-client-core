@@ -24,6 +24,7 @@ from api_client_core.types import Kwargs, RestResponse, Unset
 
 from .conftest import (
     MISMATCHED_DATA,
+    SECRET_URL_CASES,
     CliTestClient,
     CollisionClient,
     PositionalOnlyClient,
@@ -1373,6 +1374,22 @@ class TestRequestLine:
         response = make_httpx_response(mocker, 500)
         error = httpx2.HTTPStatusError("simulated failure", request=response.request, response=response)
         assert _request_line([ValueError("boom"), error]) == f"GET {response.request.url}"
+
+    @pytest.mark.parametrize(("base_url", "client_options", "shown_url"), SECRET_URL_CASES)
+    def test_failure_summary_masks_a_secret_in_the_url(
+        self, capsys: CaptureFixture[str], base_url: str, client_options: dict[str, Any], shown_url: str
+    ) -> None:
+        """Test that the failure summary of a repeated call shows the request URL with its secret masked"""
+        transport = httpx2.MockTransport(lambda request: _mock_transport_response(500, {}))
+        with reserve_stdout():
+            run(
+                CliTestClient,
+                ["widgets", "get-widget", "--widget-id", "1", "-q", "--with-repeat", "2"],
+                rest_client=RestClient(base_url, transport=transport, **client_options),
+            )
+        err = capsys.readouterr().err
+        assert f"GET {shown_url} - 2 of 2 calls failed" in err, "The request line was not masked"
+        assert "s3cret" not in err, "The secret reached stderr"
 
 
 class TestCallWrapperFlags:
