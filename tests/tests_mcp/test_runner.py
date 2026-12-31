@@ -45,6 +45,7 @@ from api_client_core.types import File, RestResponse
 
 from ..tests_cli.conftest import (
     MISMATCHED_DATA,
+    SECRET_URL_CASES,
     CliTestClient,
     Status,
     TypedClient,
@@ -789,6 +790,22 @@ class TestConnectionFailureDetail:
     def test_falls_back_to_the_bare_exception_when_no_request_is_attached(self) -> None:
         """Test that an exception carrying no recoverable request still yields a usable one-line detail"""
         assert _connection_failure_detail(httpx2.ConnectError("boom")) == "ConnectError: boom"
+
+    @pytest.mark.parametrize(("base_url", "client_options", "shown_url"), SECRET_URL_CASES)
+    async def test_masks_a_secret_in_the_url(
+        self, base_url: str, client_options: dict[str, Any], shown_url: str
+    ) -> None:
+        """Test that the failure detail of a tool call shows the request URL with its secret masked"""
+
+        def fail(request: httpx2.Request) -> httpx2.Response:
+            raise httpx2.ConnectError("connection refused")
+
+        rest_client = AsyncRestClient(base_url, transport=httpx2.MockTransport(fail), **client_options)
+        client = CliTestClient(rest_client=rest_client, async_mode=True)
+        entry = _entry(CliTestClient, "widgets", "get_widget")
+        result = await dispatch_endpoint_call(client, entry, {"widget_id": 1}, ServerOptions())
+        expected = f"GET {shown_url} failed - ConnectError: connection refused"
+        assert result.content == expected, "The request line was not masked"
 
 
 class TestListSummary:

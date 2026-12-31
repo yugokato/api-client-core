@@ -207,6 +207,21 @@ class TestEndpointObject:
         ep(api_client, raw_options={"auth": None})
         assert mock_httpx_request.call_args.kwargs["auth"] is None
 
+    def test_endpoint_call_accepts_a_parameter_named_api_client(
+        self, mocker: MockerFixture, api_client: APIClient
+    ) -> None:
+        """Test that Endpoint.__call__ sends a parameter named `api_client` instead of taking it as the client"""
+
+        class TestAPI(BaseAPI):
+            app_name = api_client.app_name
+
+            @endpoint.get("/v1/something")
+            def get_something(self, api_client: str = Unset) -> RestResponse: ...
+
+        mock_httpx_request = mocker.patch.object(Client, "request")
+        TestAPI.get_something.endpoint(api_client, api_client="mobile")
+        assert mock_httpx_request.call_args.kwargs["params"] == {"api_client": "mobile"}
+
 
 class TestEndpointIntrospection:
     """Tests for `Endpoint.introspection` and `EndpointIntrospection`'s

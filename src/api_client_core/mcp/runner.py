@@ -19,9 +19,10 @@ from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Any, Union, get_args, get_origin
 
-from common_libs.clients.rest_client.utils import format_request_failure, get_request_from_exception, mask_sensitive_url
+from common_libs.clients.rest_client.utils import format_request_failure, get_request_from_exception
 from httpx2 import HTTPStatusError, RequestError
 
+from .._common.request_line import format_request_line
 from .._common.wrappers import apply_wrappers
 from ..core.endpoints.stats import EndpointStat, Stats, StatsCollector
 from ..core.endpoints.utils import param_type as param_type_util
@@ -196,7 +197,7 @@ def _connection_failure_detail(exc: RequestError) -> str:
     request = get_request_from_exception(exc)
     if request is None:
         return detail
-    return f"{request.method.upper()} {mask_sensitive_url(str(request.url))} failed - {detail}"
+    return f"{format_request_line(request)} failed - {detail}"
 
 
 def _coerce_arguments(

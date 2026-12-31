@@ -51,7 +51,7 @@ class Endpoint(Generic[P, ResponseT]):
     def __hash__(self) -> int:
         return hash((self.api_class, str(self)))
 
-    def __call__(self, api_client: APIClientT, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
+    def __call__(self, api_client: APIClientT, /, *args: P.args, **kwargs: P.kwargs) -> ResponseT:
         """Make an API call directly from this endpoint obj to the associated endpoint using the given API client
 
         NOTE: If the provided API client is in async mode, the returned value is a coroutine that needs be awaited by
@@ -93,6 +93,7 @@ class Endpoint(Generic[P, ResponseT]):
     def _call(
         self,
         api_client: APIClientT,
+        /,
         *args: Any,
         quiet: bool | None = None,
         with_hooks: bool = True,
